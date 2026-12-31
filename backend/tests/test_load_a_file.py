@@ -250,12 +250,13 @@ def test_the_sent_file_is_removed(officer, monkeypatch):
     """Load a good file, a file that is refused, and a file whose storing breaks off with an error.
 
     After each of them no sent file is left in the storage. The stored version and the failing rows of the refused file are still there."""
+    before = sent_files()  # of other checks
     load(officer, "2024-12", GOOD)
-    assert sent_files() == [] and len(numbers(officer, "2024-12")) == 3
+    assert sent_files() == before and len(numbers(officer, "2024-12")) == 3
     refused = load(officer, "2024-12", [ASHA, ASHA])
-    assert sent_files() == [] and officer.post(f"/api/accounts/work/{refused['id']}/failing-rows").status_code == 200
+    assert sent_files() == before and officer.post(f"/api/accounts/work/{refused['id']}/failing-rows").status_code == 200
     monkeypatch.setattr(accounts, "write_versioned", lambda *given, **more: 1 / 0)
-    assert load(officer, "2024-12", GOOD)["status"] == "failed" and sent_files() == []
+    assert load(officer, "2024-12", GOOD)["status"] == "failed" and sent_files() == before
 
 
 @pytest.mark.case("edge", 22)
@@ -263,14 +264,15 @@ def test_the_sent_file_of_a_cancelled_load_is_removed(officer, monkeypatch):
     """Send a file and cancel its load while it still waits.
 
     Nothing is stored. The app removes the sent file by itself at its next clean-up, which runs every 15 minutes."""
+    before = sent_files()  # of other checks
     monkeypatch.setattr(jobs, "_run", lambda job_id, work: None)  # the work stays waiting
     job = send(officer, "2023-12", as_csv(GOOD)).json()["job"]
     monkeypatch.undo()
     timers.start("old_uploads")
-    assert len(sent_files()) == 1  # it still waits, so its file is kept
+    assert len(sent_files()) == len(before) + 1  # it still waits, so its file is kept
     assert officer.post(f"/api/jobs/{job}/cancel").status_code == 200
     timers.start("old_uploads")
-    assert sent_files() == [] and versions(officer, "2023-12") == []
+    assert sent_files() == before and versions(officer, "2023-12") == []
 
 
 @pytest.mark.case("unit", 23)
