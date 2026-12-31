@@ -1,0 +1,10 @@
+# The real settings never go into git.
+.env
+# What setup and the tools create on the machine.
+data/
+.venv/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+.idea/

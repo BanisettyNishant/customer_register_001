@@ -1,0 +1,56 @@
+# House rules for the code an app wrote itself. Edit this file to add, change or remove a rule: no code needed.
+# The reviewer applies each rule to the app's own files (not to core, not to unchanged starter files, not to tests).
+#
+#   name      what the scorecard says
+#   look_for  what to look for in a line of code (a regular expression)
+#   files     which files, by pattern (default: every code file)
+#   effect    "block" stops the deployment, "remark" is only shown
+
+[libraries]
+# Libraries no app may add. Empty until there is a real list. One name per entry, as in the example line.
+forbidden = [
+    # "pycrypto",
+]
+
+[secrets]
+# Fixed values that are not secrets. Empty: setup makes a different first password for every app.
+allowed = []
+
+[[rule]]
+name = "The app runs a command of the operating system"
+look_for = '\bsubprocess\b|\bos\.(system|popen|exec\w*)\('
+files = ["*.py"]
+effect = "block"
+
+[[rule]]
+name = "The app runs text as code (eval or exec)"
+look_for = '(?<![.\w])(eval|exec)\s*\('  # not a method such as pattern.exec( in a screen file
+effect = "block"
+
+[[rule]]
+name = "The check of certificates is switched off"
+look_for = 'verify\s*=\s*False|CERT_NONE|rejectUnauthorized\s*:\s*false'
+effect = "block"
+
+[[rule]]
+name = "Debug mode is left on"
+look_for = 'debug\s*=\s*True|--reload'
+files = ["*.py"]
+effect = "block"
+
+[[rule]]
+name = "The app talks to the storage or a login service directly instead of through core"
+look_for = '^\s*(import|from)\s+(boto3|botocore|keycloak|msal|jwt)\b'
+files = ["*.py"]
+effect = "block"
+
+[[rule]]
+name = "The app reads or writes data files with a library of its own (core does this)"
+look_for = '^\s*(import|from)\s+(duckdb|pyarrow|openpyxl|xlsxwriter|pandas)\b'
+files = ["*.py"]
+effect = "remark"
+
+[[rule]]
+name = "The app calls an address outside itself"
+look_for = 'https?://(?!localhost|127\.0\.0\.1)[\w.-]+'
+effect = "remark"

@@ -1,0 +1,118 @@
+# Runs the reviewer on every pull request to main and writes the result on the pull request.
+# Reject = a counted finding blocks (the check fails). Hold = remarks, or a judged finding waits for an approver. Accept = nothing found.
+# Needs two secrets in this repository:
+#   CORE_READ_TOKEN          a read-only key to the wekalp-core repository
+#   CLAUDE_CODE_OAUTH_TOKEN  the sign-in for the judged half, made with: claude setup-token
+name: Review scorecard
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write  # to keep every scorecard in the branch "scorecards" of this repository
+  pull-requests: write
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: The app, as the pull request has it
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: app
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The reviewer, from core
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/wekalp-core
+          token: ${{ secrets.CORE_READ_TOKEN }}
+          path: core
+          sparse-checkout: reviewer
+          persist-credentials: false
+
+      - name: The earlier scorecards of this app, from the branch "scorecards"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf core/reviewer/scorecards/*
+          url=https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git
+          git clone -q --depth 1 --branch scorecards "$url" kept || git init -q -b scorecards kept
+          git -C kept remote remove origin 2>/dev/null || true
+          cp -r kept/*/ core/reviewer/scorecards/ 2>/dev/null || true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up the app
+        working-directory: app
+        run: |
+          pipx install poetry
+          if [ -f project.json ]; then python flywheel.py setup; fi
+
+      - name: Review
+        run: |
+          python core/reviewer/review.py app
+          cp "$(ls -dt core/reviewer/scorecards/*/ | head -1)scorecard.html" scorecard.html
+
+      - name: The judged half, by Claude
+        continue-on-error: true  # without it the comment still shows the counted half
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          folder=$(ls -dt core/reviewer/scorecards/*/ | head -1)
+          unzip -q app/vendor/wekalp_core-*.whl -d guides
+          git -C app diff --name-only origin/${{ github.base_ref }}...HEAD > changed.txt
+          sed "s#FOLDER#${folder%/}#g" core/reviewer/judge_prompt.txt > prompt.txt
+          ~/.local/bin/claude -p "$(cat prompt.txt)" --model sonnet --max-turns 80 \
+            --tools "Read,Glob,Grep,Write" --allowedTools "Read,Glob,Grep,Write" < /dev/null
+          python core/reviewer/review.py scorecard "$folder"
+          cp "${folder}scorecard.html" scorecard.html
+
+      - name: Keep the scorecard page, so the link in the comment opens it in the browser
+        id: keep
+        uses: actions/upload-artifact@v7
+        with:
+          path: scorecard.html
+          archive: false
+
+      - name: Keep this review in the branch "scorecards", so the next review can count and compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -r "$(ls -dt core/reviewer/scorecards/*/ | head -1)" kept/
+          git -C kept add -A
+          git -C kept -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Scorecard of pull request ${{ github.event.pull_request.number }}"
+          git -C kept push -q https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git scorecards
+
+      - name: Write the result on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python core/reviewer/pr_comment.py "${{ steps.keep.outputs.artifact-url }}" > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file comment.md
+          python core/reviewer/pr_comment.py fix > fix.md  # the fix list for the app's coding agent, when there is something to fix
+          old=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments?per_page=100" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## Fix list"))) | .node_id')
+          if grep -q . fix.md; then gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file fix.md; fi  # first: when this fails, the older lists stay open
+          for one in $old; do  # fold the older fix lists
+            gh api graphql -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { clientMutationId } }' -f id="$one" > /dev/null || true
+          done
+
+      - name: Reject when not ready
+        run: "! grep -q '^## Review scorecard: Reject' comment.md"

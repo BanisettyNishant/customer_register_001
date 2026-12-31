@@ -1,0 +1,12 @@
+{
+  // How the Claude desktop app starts this app for its preview beside the chat.
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["flywheel.py", "run"],
+      "port": 5173
+    }
+  ]
+}
