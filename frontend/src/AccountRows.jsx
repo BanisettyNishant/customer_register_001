@@ -2,14 +2,22 @@ import React, { useEffect, useState } from "react";
 import { Space } from "antd";
 import axios from "axios";
 import dayjs from "dayjs";
-import { Back, monthName } from "./Accounts.jsx";
-import { PageTitle, Panel, Select, Stat, Table, Tabs, TextField, Tiles, day, error, money, number, problem } from "./parts.jsx";
+import { SwapOutlined } from "@ant-design/icons";
+import { Back, downloadState, monthName } from "./Accounts.jsx";
+import { Button, DownloadBehind, Note, PageTitle, Panel, Select, Stat, Table, Tabs, TextField, Tiles, day, error, money, number, problem } from "./parts.jsx";
 
 const PAGE = 50;
-const SHOW = { decimal: money, date: day };
+export const SHOW = { decimal: money, date: day };
+
+// The masked mobile of one row. Show asks for the whole number, which is written down.
+function Mobile({ at, account, masked }) {
+  const [whole, setWhole] = useState(null);
+  const show = () => axios.post(`${at}/mobile`, { account }).then((answer) => setWhole(answer.data.mobile), (failed) => error(problem(failed)));
+  return whole || <>{masked} <Button type="link" size="small" onClick={show}>Show</Button></>;
+}
 
 // The rows of one version, page by page, with a search and filters. The columns are the ones the backend gives this user.
-export default function AccountRows({ month, version, onOpen }) {
+export default function AccountRows({ me, month, version, onOpen }) {
   const at = `/api/accounts/months/${month}/versions/${version}`;
   const [about, setAbout] = useState(null);
   const [asked, setAsked] = useState({ page: 1 });
@@ -27,11 +35,19 @@ export default function AccountRows({ month, version, onOpen }) {
   const ask = (name) => (value) => setAsked({ ...asked, [name]: value, page: 1 });
   const choices = (name) => (about?.choices[name] || []).map((value) => ({ value, label: value }));
   const columns = (data.columns || []).map(({ name, kind }) => (
-    { title: name, dataIndex: name, align: kind === "decimal" ? "right" : undefined, render: (value) => (SHOW[kind] || ((text) => text ?? "–"))(value) }));
+    { title: name, dataIndex: name, align: kind === "decimal" ? "right" : undefined, render: (value, row) => (
+        name === "Mobile" && value && me.actions.includes("show_mobile") ? <Mobile key={row["Account number"]} at={at} account={row["Account number"]} masked={value} />
+          : (SHOW[kind] || ((text) => text ?? "–"))(value)) }));
   return (
     <>
       <PageTitle title={<><Back onClick={() => onOpen(`accounts/${month}`)} /> {monthName(month)}, version {version}</>}
-                 note={about && `Loaded ${dayjs(about.when).format("DD MMM YYYY HH:mm")} by ${about.by} from ${about.file_names.join(", ")}`} />
+                 note={about && `Loaded ${dayjs(about.when).format("DD MMM YYYY HH:mm")} by ${about.by} from ${about.file_names.join(", ")}`}>
+        {about && !about.deleted && <>
+          <Button icon={<SwapOutlined />} onClick={() => onOpen(`accounts/compare/-/-/${month}/${version}`)}>Compare</Button>
+          <DownloadBehind text="Download to Excel" make={() => axios.post(`${at}/download`)} state={downloadState} />
+        </>}
+      </PageTitle>
+      {about?.deleted && <Note type="warning" text={`This version is deleted: ${about.reason} (by ${about.deleted_by}). Restore it to compare or download it.`} />}
       {about && (
         <Tiles>
           <Stat title="Rows" value={number(about.rows)} />

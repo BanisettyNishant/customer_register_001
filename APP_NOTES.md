@@ -10,6 +10,8 @@ The coding agent's own notes for the next session on this app: decisions the use
 
 Not needed now: approval by a second person, messages, reports, any calculation.
 
+The user tested phase 1 and asked for phases 2 and 3 in one go (31 December 2026).
+
 ## Decisions
 
 - Customer: Kesar Valley Bank. Name on screen "Customer Register", main colour #b45309 (the logo's yellow is too bright under white text), glow #fbbf24.
@@ -19,8 +21,14 @@ Not needed now: approval by a second person, messages, reports, any calculation.
 - An empty name, branch code, opening date or balance is accepted: the requirement names no check for it.
 - A column the file has beyond the eight is left out, and the list of today's work names it.
 - The rules are saved once by `starting_data`. A changed text or condition in `accounts.py` does not reach an app that already runs: save the rule again with its `rule_id`.
+- A late file is matched against the stored accounts first. The result is a helper column ("Found in the version") that one more rule reads (stages `csv_late`, `xlsx_late`), so the reason and the failing rows work as for every other check. The helper column is never stored.
+- A comparison finds a changed mobile also when the last four digits are the same: the screen then says "other digits changed".
+- A comparison shows the first 500 accounts of each kind on screen. The download has them all.
+- A deleted version can still be opened. It cannot be compared or downloaded until it is restored.
+- A look at a full mobile is the audit action `show_mobile` on the account number. The mobile is never written there.
 - The Data officer also has the Audit screen: "everything above" includes the list of who did what.
 
 ## Build times
 
 - Phase 1: 6 minutes for 10 requirement rows (31 December 2026).
+- Phases 2 and 3 together: 8 minutes for 9 requirement rows (31 December 2026).

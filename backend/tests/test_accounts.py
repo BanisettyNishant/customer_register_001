@@ -35,7 +35,7 @@ def viewer(client):
 def test_a_good_file_becomes_a_version_and_the_month_shows_it(client, viewer):
     done = load(client, "2026-03", GOOD)
     assert (done["status"], done["done"], done["total"]) == ("completed", 4, 4)
-    assert done["result"] == {"month": "2026-03", "version": 1, "rows": 3, "warnings": 1, "left_out": []}
+    assert done["result"] == {"month": "2026-03", "version": 1, "rows": 3, "warnings": 1, "late": False, "left_out": []}
     assert load(client, "2026-03", GOOD[:2], "corrected.csv")["result"]["version"] == 2
     month = next(one for one in viewer.get("/api/accounts/months").json()["months"] if one["month"] == "2026-03")
     assert (month["versions"], month["latest"]["version"], month["latest"]["rows"], month["latest"]["warnings"]) == (2, 2, 2, 1)
@@ -83,3 +83,75 @@ def test_a_viewer_loads_nothing_and_nobody_logged_out_sees_anything(viewer):
     assert sent.status_code == 403 and "load" in sent.json()["detail"]
     nobody = TestClient(app)
     assert [nobody.get(f"/api/accounts/{one}").status_code for one in ("months", "months/2026-05", "work", "months/2026-05/versions/1/rows")] == [401] * 4
+
+
+def late(client, month, lines):
+    sent = client.post("/api/accounts/load", data={"month": month, "late": "true"}, files={"file": ("late.csv", "\n".join([HEADER, *lines]).encode())})
+    assert sent.status_code == 200, sent.text
+    return next(one for one in client.get("/api/accounts/work").json()["work"] if one["id"] == sent.json()["job"])
+
+
+def test_late_rows_join_the_latest_version_and_an_account_it_has_already_is_refused(client):
+    assert client.post("/api/accounts/load", data={"month": "2025-01", "late": "true"}, files={"file": ("a.csv", b"x")}).status_code == 400
+    load(client, "2025-01", GOOD[:1])
+    done = late(client, "2025-01", GOOD[1:])
+    assert (done["status"], done["result"]["version"], done["result"]["rows"], done["result"]["late"]) == ("completed", 1, 2, True)
+    again = late(client, "2025-01", [GOOD[1], "3334567890,New One,BR003,Savings,05-01-2020,1.00,9876543210,Active"])
+    assert [(one["reason"], one["rows"]) for one in again["reasons"]] == [("Account number is already in the version", 1)] and again["bad_rows"] == 1
+    assert client.post(f"/api/accounts/work/{again['id']}/failing-rows").status_code == 200
+    only, = client.get("/api/accounts/months/2025-01").json()["versions"]
+    assert (only["rows"], only["files"], only["file_names"], only["warnings"]) == (3, 2, ["accounts.csv", "late.csv"], 1)
+
+
+def test_a_version_is_deleted_with_a_reason_and_restored_under_its_number(client, viewer):
+    load(client, "2025-02", GOOD[:1])
+    late(client, "2025-02", GOOD[1:2])
+    load(client, "2025-02", GOOD)
+    at = "/api/accounts/months/2025-02/versions/2"
+    assert viewer.post(f"{at}/delete", json={"reason": "x"}).status_code == viewer.post(f"{at}/restore").status_code == 403
+    assert client.post(f"{at}/delete", json={"reason": "  "}).status_code == 400
+    assert client.post(f"{at}/delete", json={"reason": "Wrong branch file"}).status_code == 200
+    assert client.post(f"{at}/delete", json={"reason": "Twice"}).status_code == 400
+    month = lambda: next(one for one in client.get("/api/accounts/months").json()["months"] if one["month"] == "2025-02")
+    assert month()["latest"]["version"] == 1
+    listed = client.get("/api/accounts/months/2025-02").json()["versions"][0]
+    assert (listed["version"], listed["deleted"], listed["reason"], listed["deleted_by"]) == (2, True, "Wrong branch file", "administrator")
+    assert client.post(f"{at}/download").status_code == 400
+    assert late(client, "2025-02", GOOD[2:])["result"]["version"] == 1  # late rows go to the newest one that is not deleted
+    assert client.post(f"{at}/restore").status_code == 200 and client.post(f"{at}/restore").status_code == 400
+    assert (month()["latest"]["version"], month()["latest"]["rows"]) == (2, 3)
+    first = "/api/accounts/months/2025-02/versions/1"  # a version of several files comes back whole
+    client.post(f"{first}/delete", json={"reason": "Try"})
+    client.post(f"{first}/restore")
+    assert client.get(f"{first}/rows").json()["total"] == client.get(first).json()["rows"] == 3 and client.get(first).json()["files"] == 3
+
+
+def test_a_full_mobile_is_shown_for_one_account_and_the_look_is_on_record(client, viewer):
+    load(client, "2025-03", GOOD)
+    at = "/api/accounts/months/2025-03/versions/1/mobile"
+    assert viewer.post(at, json={"account": "0012345678"}).status_code == 403
+    assert client.post(at, json={"account": "0012345678"}).json() == {"mobile": "9876543210"}
+    assert client.post(at, json={"account": "9999999999"}).status_code == 400
+    look = client.get("/api/audit", params={"action": "show_mobile"}).json()["records"]
+    assert [(one["who"], one["item_id"], one["details"]) for one in look] == [("administrator", "0012345678", {"month": "2025-03", "version": 1})]
+
+
+def test_two_versions_are_compared_and_both_go_to_excel(client, viewer):
+    load(client, "2025-04", GOOD)
+    load(client, "2025-05", [GOOD[0].replace("1500.50", "1600.00").replace("9876543210", "1116543210"), GOOD[1],
+                             "3334567890,New One,BR003,Savings,05-01-2020,1.00,9000000001,Active"])
+    at = "/api/accounts/compare/2025-04/1/2025-05/1"
+    answer = viewer.get(at)
+    found = answer.json()
+    assert found["counts"] == {"added": 1, "removed": 1, "changed": 1, "unchanged": 1}
+    assert ([one["Account number"] for one in found["added"]], [one["Account number"] for one in found["removed"]]) == (["3334567890"], ["2234567890"])
+    one, = found["changed"]
+    assert sorted(one["columns"]) == ["Balance", "Mobile"]  # the change is found though the last four digits are the same
+    assert (one["old"]["Balance"], one["new"]["Balance"], one["old"]["Mobile"], one["new"]["Mobile"]) == (1500.5, 1600.0, "XXXXXX3210", "XXXXXX3210")
+    assert "9876543210" not in answer.text and found["added"][0]["Mobile"] == "XXXXXX0001"
+    assert viewer.get("/api/accounts/compare/2025-04/1/2025-04/1").status_code == 400
+    for path, rows in ((f"{at}/download", 3), ("/api/accounts/months/2025-04/versions/1/download", 3)):
+        job = viewer.post(path).json()["job"]
+        done = next(one for one in viewer.get("/api/accounts/work").json()["work"] if one["id"] == job)
+        assert (done["status"], done["result"]["rows"]) == ("completed", rows), done
+        assert viewer.get(f"/api/downloads/{done['result']['download']}/file").content[:2] == b"PK"

@@ -125,6 +125,40 @@ export function Download({ make, text = "Download", ...props }) {
   return <antd.Button icon={<DownloadOutlined />} loading={busy} onClick={run} {...props}>{text}</antd.Button>;
 }
 
+// A download that is made behind, for a file that may be large. `make` starts it and answers with the id of the work; `state` asks
+// how the work with that id stands: { status, message, download }. The file is saved when it is ready, also from another screen.
+export function DownloadBehind({ make, state, text = "Download", ...props }) {
+  const [busy, setBusy] = React.useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const { job } = (await make()).data;
+      success("The file is being made. You can go on working: it is saved when it is ready.");
+      let now;
+      do {
+        await new Promise((next) => { setTimeout(next, 1000); });
+        now = await state(job);
+      } while (["queued", "running"].includes(now?.status));
+      if (now?.status === "completed") window.location.assign(`/api/downloads/${now.download}/file`);
+      else error(now?.message || "The file could not be made.");
+    } catch (failed) {
+      error(problem(failed));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <antd.Button icon={<DownloadOutlined />} loading={busy} onClick={run} {...props}>{text}</antd.Button>;
+}
+
+// One of a few choices, each with a line that explains it. options: [{ value, label, note }].
+export const Choice = ({ options, onChange, ...props }) => (
+  <antd.Radio.Group onChange={(event) => onChange(event.target.value)} {...props}>
+    {options.map((one) => (
+      <antd.Radio key={one.value} value={one.value} style={{ display: "flex", marginBottom: 8 }}>{one.label}{one.note && <Quiet style={{ display: "block" }}>{one.note}</Quiet>}</antd.Radio>
+    ))}
+  </antd.Radio.Group>
+);
+
 // The top of a screen: its title on the left, its action buttons on the right.
 export const PageTitle = ({ title, note, children }) => (
   <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 24 }}>

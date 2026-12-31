@@ -64,14 +64,17 @@ if EXPLORER:
 # for example "delete_version": "Delete a version". An admin ticks the actions of each role on the Users screen.
 ACTIONS: dict[str, str] = {
     "load": "Load a file",
+    "delete_version": "Delete a version",
+    "restore_version": "Restore a deleted version",
+    "show_mobile": "Show a full mobile number",
 }
 
 # Optional. The roles the app starts with, for example
 # "checker": {"description": "Approves claims", "screens": ["claims"], "actions": ["approve"]}.
 # They are created at setup. Afterwards an administrator changes them on the Users screen, and that is kept.
 ROLES: dict[str, dict] = {
-    "data_officer": {"description": "Loads the monthly account files and looks after the versions", "screens": ["accounts", "audit"], "actions": ["load"]},
-    "viewer": {"description": "Looks at the accounts, changes nothing", "screens": ["accounts"], "actions": []},
+    "data_officer": {"description": "Loads the monthly account files and looks after the versions", "screens": ["accounts", "audit"], "actions": ["load", "delete_version", "restore_version", "show_mobile"]},
+    "viewer": {"description": "Looks at the accounts, compares and downloads, changes nothing", "screens": ["accounts"], "actions": []},
 }
 
 # Optional. The tables of data of which not every role may see every column or row:

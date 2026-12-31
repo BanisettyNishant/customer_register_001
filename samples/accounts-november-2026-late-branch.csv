@@ -1,0 +1,7 @@
+Account number,Customer name,Branch code,Account type,Opened on,Balance,Mobile,Status
+1002009000,Meera Pillai,BR009,Savings,10-01-2022,4200.50,9800012300,Active
+1002009037,Suresh Rao,BR009,Current,11-02-2022,88000.00,9800012317,Active
+1002009074,Anita Shah,BR009,Fixed deposit,12-03-2022,1250000.00,9800012334,Active
+1002009111,Vikram Iyer,BR009,Savings,13-04-2022,960.25,9800012351,Active
+1002009148,Leela Menon,BR009,Current,14-05-2022,1500000.00,9800012368,Dormant
+1002009185,Arun Gupta,BR009,Fixed deposit,15-06-2022,73000.75,9800012385,Active

@@ -1,13 +1,14 @@
-"""The Customer accounts screen: load a file, the months, the versions of a month, the rows of a version."""
+"""The Customer accounts screen: load a file, the months and versions, the rows of a version, compare and download."""
 
 import datetime
 import pathlib
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from wekalp_core.common import CoreError
-from wekalp_core.download import download
+from wekalp_core.download import download, download_rows
 from wekalp_core.jobs import list_jobs, sweep_jobs
 from wekalp_core.read_stored_data import Filter, read_stored_data
 from wekalp_core.reference_lists import list_values
@@ -24,6 +25,16 @@ from .tables import loads
 api = APIRouter(prefix="/api/accounts")
 may_look = Depends(allowed("accounts"))
 JOB = "account_load"
+KINDS = {JOB: accounts.STEPS, "account_download": ["Making the file"]}  # the background work of this screen, and its steps
+SHOWN = 500  # accounts of each kind a comparison shows; the download has them all
+
+
+class Reason(BaseModel):
+    reason: str
+
+
+class Account(BaseModel):
+    account: str
 
 
 def day_of(month: str) -> datetime.date:
@@ -34,12 +45,14 @@ def day_of(month: str) -> datetime.date:
         raise HTTPException(400, "Choose a month.")
 
 
-def stored_version(db, month: str, version: int) -> tuple[dict, list[str]]:
-    """What is known of a version, and its files."""
+def stored_version(db, month: str, version: int, in_use: bool = False) -> tuple[dict, list[str]]:
+    """What is known of a version, and its files. ``in_use``: a deleted one is refused."""
     day = day_of(month)
     one = next((one for one in accounts.versions(db, day) if one["version"] == version), None)
     if one is None:
         raise HTTPException(404, "There is no such version.")
+    if in_use and one["deleted"]:
+        raise HTTPException(400, f"Version {version} of {day:%B %Y} is deleted. Restore it first.")
     return one, live_files(db, *accounts.ITEM, day, version=version)
 
 
@@ -56,27 +69,32 @@ def month_versions(month: str, user: User = may_look):
 
 
 @api.post("/load")
-def load(tasks: BackgroundTasks, file: UploadFile, month: str = Form(), user: User = Depends(allowed("accounts", "load"))):
-    """Takes the file in and goes on behind: the answer comes at once, the state is on the list of today's work."""
+def load(tasks: BackgroundTasks, file: UploadFile, month: str = Form(), late: bool = Form(False),
+         user: User = Depends(allowed("accounts", "load"))):
+    """Takes the file in and goes on behind: the answer comes at once, the state is on the list of today's work.
+    ``late``: its rows are added to the latest version of the month, for a branch that sent late."""
     day = day_of(month)
+    with Session(settings.engine()) as db:
+        if late and accounts.latest(db, day) is None:
+            raise HTTPException(400, f"{day:%B %Y} has no version to add rows to. Load the file as a new version.")
     path = receive(file, ("csv", "xlsx"))
     name = pathlib.PurePath(file.filename).name
-    return background(tasks, user, JOB, f"Load {name} for {day:%B %Y}",
-                      lambda db, job_id: accounts.load_file(db, job_id, path, name, day, user.user_name), *accounts.ITEM)
+    return background(tasks, user, JOB, f"{'Add' if late else 'Load'} {name} {'to' if late else 'for'} {day:%B %Y}",
+                      lambda db, job_id: accounts.load_file(db, job_id, path, name, day, user.user_name, late), *accounts.ITEM)
 
 
 @api.get("/work")
 def work_of_today(user: User = may_look):
-    """The user's own loads of today, newest first: how far each one is, and why it was refused."""
+    """The user's own loads and downloads of today, newest first: how far each one is, and why a file was refused."""
     with Session(settings.engine()) as db:
         sweep_jobs(db, settings.core_settings())
         db.commit()
-        jobs = [one for one in list_jobs(db, user.user_name, kind=JOB)
-                if datetime.datetime.fromisoformat(settings.utc(one.created_at)).astimezone().date() == datetime.date.today()]
+        jobs = [one for one in list_jobs(db, user.user_name, limit=200)
+                if one.kind in KINDS and datetime.datetime.fromisoformat(settings.utc(one.created_at)).astimezone().date() == datetime.date.today()]
         kept = {one.job_id: one for one in db.execute(select(loads).where(loads.c.job_id.in_([one.id for one in jobs])))}
-        return {"work": [{"id": one.id, "title": one.title, "status": one.status, "message": one.message, "result": one.result,
-                          "when": settings.utc(one.created_at), "done": one.done or 0, "total": one.total or len(accounts.STEPS),
-                          "step": accounts.STEPS[min(one.done or 0, len(accounts.STEPS) - 1)],
+        return {"work": [{"id": one.id, "kind": one.kind, "title": one.title, "status": one.status, "message": one.message, "result": one.result,
+                          "when": settings.utc(one.created_at), "done": one.done or 0, "total": one.total or len(KINDS[one.kind]),
+                          "step": KINDS[one.kind][min(one.done or 0, len(KINDS[one.kind]) - 1)],
                           "reasons": kept[one.id].reasons if one.id in kept else None,
                           "bad_rows": kept[one.id].bad_rows if one.id in kept else None} for one in jobs]}
 
@@ -132,3 +150,110 @@ def rows(month: str, version: int, page: int = 1, page_size: int = 50, search: s
         raise HTTPException(400, str(error))
     kinds = {one.name: one.datatype.split("(")[0] for one in accounts.COLUMNS}
     return {"columns": [{"name": name, "kind": kinds.get(name, "string")} for name in found.columns], "rows": found.rows, "total": found.total_rows}
+
+
+def changed(work):
+    """Runs a change and saves it. A refusal becomes a message for the screen."""
+    with Session(settings.engine()) as db:
+        try:
+            answer = work(db)
+        except CoreError as error:
+            raise HTTPException(400, str(error))
+        db.commit()
+        return answer
+
+
+@api.post("/months/{month}/versions/{version}/delete")
+def delete_version(month: str, version: int, body: Reason, user: User = Depends(allowed("accounts", "delete_version"))):
+    reason = body.reason.strip()
+    if not 1 <= len(reason) <= 500:
+        raise HTTPException(400, "Give a reason, at most 500 characters.")
+    changed(lambda db: accounts.delete(db, day_of(month), version, reason, user.user_name))
+    return {"ok": True}
+
+
+@api.post("/months/{month}/versions/{version}/restore")
+def restore_version(month: str, version: int, user: User = Depends(allowed("accounts", "restore_version"))):
+    changed(lambda db: accounts.restore(db, day_of(month), version, user.user_name))
+    return {"ok": True}
+
+
+@api.post("/months/{month}/versions/{version}/mobile")
+def show_mobile(month: str, version: int, body: Account, user: User = Depends(allowed("accounts", "show_mobile"))):
+    """The full mobile of one account. Written down with who, when and which account before it is shown."""
+    access = data_access(user, accounts.TABLE)
+
+    def work(db):
+        _, paths = stored_version(db, month, version)
+        return accounts.whole_mobile(db, paths, body.account, access, user.user_name, {"month": month, "version": version})
+    return {"mobile": changed(work)}
+
+
+def two_versions(db, before_month: str, before: int, after_month: str, after: int) -> tuple[list[str], list[str]]:
+    if (before_month, before) == (after_month, after):
+        raise HTTPException(400, "Choose two different versions.")
+    return stored_version(db, before_month, before, in_use=True)[1], stored_version(db, after_month, after, in_use=True)[1]
+
+
+@api.get("/versions")
+def versions_in_use(user: User = may_look):
+    """Every version that is not deleted, of all months, to choose from."""
+    with Session(settings.engine()) as db:
+        return {"versions": [one for one in accounts.versions(db) if not one["deleted"]]}
+
+
+@api.get("/compare/{before_month}/{before}/{after_month}/{after}")
+def compare(before_month: str, before: int, after_month: str, after: int, user: User = may_look):
+    """What changed between two versions: the counts of all, and the first accounts of each kind."""
+    access = data_access(user, accounts.TABLE)
+    with Session(settings.engine()) as db:
+        old, new = two_versions(db, before_month, before, after_month, after)
+    try:
+        found = accounts.compare(old, new, access, SHOWN)
+    except CoreError as error:
+        raise HTTPException(400, str(error))
+    kinds = {one.name: one.datatype.split("(")[0] for one in accounts.COLUMNS}
+    return {**found, "columns": [{"name": name, "kind": kinds[name]} for name in found["columns"]]}
+
+
+def made_behind(tasks: BackgroundTasks, user: User, title: str, make) -> dict:
+    """Makes a download in the background. It is on the user's list of downloads and on the list of today's work."""
+    def work(db, job_id):
+        made = {}
+
+        def keep(session):
+            made["file"] = make(session)
+            return made["file"]
+        try:
+            download_id = tracked(user, title, keep)["id"]
+        except HTTPException as error:  # the words are for the user, on the list of work
+            raise accounts.AccountsError(error.detail)
+        return {"download": download_id, "rows": made["file"].row_count, "of": made["file"].total_rows}
+    return background(tasks, user, "account_download", f"Download {title}", work, *accounts.ITEM)
+
+
+@api.post("/months/{month}/versions/{version}/download")
+def download_version(month: str, version: int, tasks: BackgroundTasks, user: User = may_look):
+    access = data_access(user, accounts.TABLE)
+    with Session(settings.engine()) as db:
+        _, paths = stored_version(db, month, version, in_use=True)
+    title = f"{day_of(month):%B %Y}, version {version}"
+    return made_behind(tasks, user, title, lambda db: download(
+        paths, settings.core_settings(), file_format="xlsx", through=accounts.readable, access=access, file_name=f"Accounts {title}.xlsx",
+        db=db, downloaded_by=user.user_name, item_type=accounts.ITEM[0], item_id=accounts.ITEM[1]))
+
+
+@api.post("/compare/{before_month}/{before}/{after_month}/{after}/download")
+def download_comparison(before_month: str, before: int, after_month: str, after: int, tasks: BackgroundTasks, user: User = may_look):
+    """All accounts that were added, removed or changed, with the values of before and after side by side."""
+    access = data_access(user, accounts.TABLE)
+    with Session(settings.engine()) as db:
+        old, new = two_versions(db, before_month, before, after_month, after)
+    title = f"changes from {day_of(before_month):%B %Y} version {before} to {day_of(after_month):%B %Y} version {after}"
+
+    def make(db):
+        core = settings.core_settings()
+        rows, columns = accounts.comparison_rows(accounts.compare(old, new, access, core.limits.download_max_rows))
+        return download_rows(rows, columns, core, "xlsx", f"Accounts {title}.xlsx", db=db, downloaded_by=user.user_name,
+                             item_type=accounts.ITEM[0], item_id=accounts.ITEM[1])
+    return made_behind(tasks, user, title, make)

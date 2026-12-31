@@ -19,3 +19,12 @@ After "In short:" stand one or two plain sentences on what this app is for and w
 | 9 | On every screen and in every download the mobile shows only its last four digits. | The user can open a version, search and filter its rows | 31 Dec 2026 |
 | 10 | A Data officer may load files. A Viewer may look and may not load. | The user can load a month's file as a new version | 31 Dec 2026 |
 | 11 | On an opened version, the Warnings box has an orange outline when there is at least one warning. | The user can open a version, search and filter its rows | 31 Dec 2026 |
+| 12 | Load a file for a month and choose to add its rows to the latest version of that month, for a branch that sent late. The version keeps its number and shows one more file. | The user can add a late branch's rows to the latest version | 31 Dec 2026 |
+| 13 | A late file goes through the same checks. An account number that is already in the version is refused too. Only the late file is refused, the version stays as it was. | The user can add a late branch's rows to the latest version | 31 Dec 2026 |
+| 14 | Delete a version with a reason. It stays on the list as deleted, with the reason and who deleted it, and the version before it counts as the latest. | The user can delete a version and restore it | 31 Dec 2026 |
+| 15 | Restore a deleted version. It comes back under the same number. | The user can delete a version and restore it | 31 Dec 2026 |
+| 16 | Show on a row gives the full mobile number of that one account. | The user can see one full mobile number, on record | 31 Dec 2026 |
+| 17 | Every look at a full mobile is written down with who, when and which account, and can be seen in the Audit list. The number itself is not written there. | The user can see one full mobile number, on record | 31 Dec 2026 |
+| 18 | Compare two versions of the same month or of two months: accounts added, removed and changed, with the old and the new value side by side. | The user can compare two versions | 31 Dec 2026 |
+| 19 | Download a version, or the result of a comparison, to Excel. A large file is made behind and is on the list of today's work. | The user can download a version or a comparison to Excel | 31 Dec 2026 |
+| 20 | A Data officer may also delete, restore and show a full mobile. A Viewer may compare and download, and may not load, delete, restore or show. | The user can delete a version and restore it | 31 Dec 2026 |
