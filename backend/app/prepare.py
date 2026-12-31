@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from wekalp_core.tables import create_tables
 from wekalp_core.users import ADMIN_ROLE, assign_role, create_user, list_users, reset_password
 
-from . import access, lists_api, notify, settings, timers
+from . import access, accounts, lists_api, notify, settings, timers
 from .tables import app_tables
 
 
@@ -59,6 +59,7 @@ def starting_data(db: Session) -> None:
     of the app and at the start of the tests, so write it so that a second run adds nothing twice. A first data access
     is given with core's ``grant_data``, without any condition around it: core gives it one time only, so what an
     administrator changed or took away stays. The session is committed for you."""
+    accounts.starting_data(db)
 
 
 def run_starting_data() -> None:

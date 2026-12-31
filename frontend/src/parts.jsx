@@ -18,6 +18,10 @@ export const DateRange = (props) => <antd.DatePicker.RangePicker format="DD MMM 
 export const DayField = ({ value, onChange, ...props }) => (
   <DatePicker value={value ? dayjs(value) : null} onChange={(picked) => onChange(picked ? picked.format("YYYY-MM-DD") : "")} {...props} />
 );
+// One month as a text, "2026-01", or "" for none.
+export const MonthPick = ({ value, onChange, ...props }) => (
+  <antd.DatePicker picker="month" format="MMMM YYYY" value={value ? dayjs(`${value}-01`) : null} onChange={(picked) => onChange(picked ? picked.format("YYYY-MM") : "")} {...props} />
+);
 // From a day to a day, as such texts; an end left empty is open. `onChange` gets the end that changed: { from } or { to }.
 export const FromTo = ({ from, to, onChange, first, last, ...props }) => (
   <antd.Space.Compact {...props}>
@@ -35,6 +39,10 @@ export const money = (value, currency = "INR") => figure(value, { style: "curren
 export const day = (value) => (value ? dayjs(value).format("DD MMM YYYY") : "–");
 export const Tag = (props) => <antd.Tag variant="filled" style={{ fontWeight: 500 }} {...props} />;
 export const Tooltip = (props) => <antd.Tooltip {...props} />;
+// How far a piece of work is: a bar, and the step it is at.
+export const Progress = ({ done, total, text }) => (
+  <div style={{ maxWidth: 280 }}><antd.Progress size="small" percent={Math.round((100 * done) / total)} status="active" />{text && <Quiet>{text}</Quiet>}</div>
+);
 export const Loading = () => <div style={{ padding: 64, textAlign: "center" }}><antd.Spin size="large" /></div>;
 export const Empty = ({ text = "Nothing here yet." }) => <antd.Empty image={antd.Empty.PRESENTED_IMAGE_SIMPLE} description={text} style={{ margin: "32px 0" }} />;
 export const Quiet = (props) => <antd.Typography.Text type="secondary" {...props} />; // a quiet line of text
@@ -117,6 +125,42 @@ export function Download({ make, text = "Download", ...props }) {
   return <antd.Button icon={<DownloadOutlined />} loading={busy} onClick={run} {...props}>{text}</antd.Button>;
 }
 
+// A download that is made behind, for a file that may be large. `make` starts it and answers with the id of the work; `state` asks
+// how the work with that id stands: { status, message, download, cut }, `cut` in words when the file holds fewer rows than there are. The file is saved when it is ready, also from another screen.
+export function DownloadBehind({ make, state, text = "Download", ...props }) {
+  const [busy, setBusy] = React.useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const { job } = (await make()).data;
+      success("The file is being made. You can go on working: it is saved when it is ready.");
+      let now;
+      do {
+        await new Promise((next) => { setTimeout(next, 1000); });
+        now = await state(job);
+      } while (["queued", "running"].includes(now?.status));
+      if (now?.status === "completed") {
+        window.location.assign(`/api/downloads/${now.download}/file`);
+        if (now.cut) notice("The file does not hold everything", now.cut);
+      } else error(now?.message || "The file could not be made.");
+    } catch (failed) {
+      error(problem(failed));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <antd.Button icon={<DownloadOutlined />} loading={busy} onClick={run} {...props}>{text}</antd.Button>;
+}
+
+// One of a few choices, each with a line that explains it. options: [{ value, label, note }].
+export const Choice = ({ options, onChange, ...props }) => (
+  <antd.Radio.Group onChange={(event) => onChange(event.target.value)} {...props}>
+    {options.map((one) => (
+      <antd.Radio key={one.value} value={one.value} style={{ display: "flex", marginBottom: 8 }}>{one.label}{one.note && <Quiet style={{ display: "block" }}>{one.note}</Quiet>}</antd.Radio>
+    ))}
+  </antd.Radio.Group>
+);
+
 // The top of a screen: its title on the left, its action buttons on the right.
 export const PageTitle = ({ title, note, children }) => (
   <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 24 }}>
@@ -172,10 +216,11 @@ export const Menu = ({ items, children }) => (
 
 // One figure with its name, for the top of a screen. `children` sit under the figure, `extra` on the right of the name.
 // `change`: the change against the point before, in per cent. It shows as an arrow up, down or flat beside the figure.
-export const Stat = ({ title, value, change, extra, children, style }) => {
+// `attention`: an orange outline, for a figure the user should look at.
+export const Stat = ({ title, value, change, extra, attention, children, style }) => {
   const [colour, arrow] = change > 0 ? ["#16a34a", <ArrowUpOutlined />] : change < 0 ? ["#dc2626", <ArrowDownOutlined />] : [BRAND.soft, <MinusOutlined />];
   return (
-    <Panel style={{ marginBottom: 0, ...style }}>
+    <Panel style={{ marginBottom: 0, ...(attention && { border: `2px solid ${BRAND.attention}` }), ...style }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><Quiet>{title}</Quiet>{extra}</div>
       <div style={{ fontSize: 24, fontWeight: 500, margin: "4px 0 8px" }}>
         {value}

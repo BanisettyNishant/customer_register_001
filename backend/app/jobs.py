@@ -15,15 +15,17 @@ api = APIRouter(prefix="/api")
 log = logging.getLogger(__name__)
 
 
-def background(tasks: BackgroundTasks, user: User, kind: str, title: str, work, item_type: str | None = None, item_id=None) -> dict:
+def background(tasks: BackgroundTasks, user: User, kind: str, title: str, work, item_type: str | None = None, item_id=None,
+               details: dict | None = None) -> dict:
     """Puts work on the user's list under **Background work** in the menu and runs it after the answer has gone out.
 
     ``tasks`` is the endpoint's ``BackgroundTasks`` parameter. ``work(db, job_id)`` does the work on its own database
     session, which is committed for it, and may return a small dictionary as the result (a count, an id). For long work
     call core's ``job_progress(db, job_id, done, total)`` and commit now and then. The endpoint returns what this returns.
+    ``details`` is what the app itself wants to remember with the work; core keeps it on the job and no list shows it.
     """
     with Session(settings.engine()) as db:
-        job_id = start_job(db, kind, title, user.user_name, item_type, item_id)
+        job_id = start_job(db, kind, title, user.user_name, item_type, item_id, details)
         db.commit()
     tasks.add_task(_run, job_id, work)
     return {"job": job_id}

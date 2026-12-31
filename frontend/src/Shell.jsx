@@ -104,8 +104,8 @@ export default function Shell({ title, core, me, entries, current, onOpen, onPas
     <div style={{ display: "flex", minHeight: "100vh", background: BRAND.page, fontFamily: THEME.token.fontFamily }}>
       <div style={{ width: wide ? 232 : 64, background: BRAND.rail, display: "flex", flexDirection: "column", transition: "width 0.15s",
                     flexShrink: 0, position: "sticky", top: 0, height: "100vh" }}>
-        <div style={{ height: 64, display: "flex", alignItems: "center", gap: 12, padding: wide ? "0 24px" : 0, justifyContent: wide ? "flex-start" : "center" }}>
-          <img src={BRAND.logoOnDark} alt={BRAND.name} style={{ height: wide ? 20 : 14 }} />
+        <div style={{ height: wide ? 96 : 64, display: "flex", flexDirection: "column", alignItems: wide ? "flex-start" : "center", gap: 8, padding: wide ? "0 24px" : 0, justifyContent: "center" }}>
+          <img src={BRAND.logoOnDark} alt={BRAND.name} style={{ height: wide ? 36 : 14 }} />
           {wide && <span style={{ color: "#fff", fontSize: 16, fontWeight: 500, textTransform: "capitalize", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>}
         </div>
         {line}

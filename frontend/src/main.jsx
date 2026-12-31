@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Alert, ConfigProvider, Form, Typography } from "antd";
-import { ArrowRightOutlined, AuditOutlined, CalendarOutlined, ConsoleSqlOutlined, DashboardOutlined, HomeOutlined, TeamOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { ArrowRightOutlined, AuditOutlined, BankOutlined, CalendarOutlined, ConsoleSqlOutlined, DashboardOutlined, HomeOutlined, TeamOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import axios from "axios";
 import "@fontsource/roboto/400.css";
 import "@fontsource/roboto/500.css";
 import { BRAND, THEME, thin } from "./brand.js";
 import { Button, Loading, PageTitle, Panel, Quiet, Tag, TextField, nameOf, problem } from "./parts.jsx";
 import Shell from "./Shell.jsx";
+import Accounts, { Months } from "./Accounts.jsx";
 import Users from "./Users.jsx";
 import Audit from "./Audit.jsx";
 import Holidays from "./Holidays.jsx";
@@ -23,6 +24,7 @@ const Explorer = React.lazy(() => import("./Explorer.jsx")); // with its editor,
 // figure: () => axios.get("/api/...").then((answer) => `${answer.data.count} waiting`)  shows one live figure on the home card.
 // Inside a screen, `me.actions` lists the actions this user may do: show a button only when its action is in it.
 const SCREENS = [
+  { name: "accounts", icon: <BankOutlined />, about: "Load the monthly account files, see every version and look at its rows.", part: Accounts },
   // Shows only when DASHBOARDS in backend/app/access.py names a table.
   { name: "dashboards", icon: <DashboardOutlined />, about: "Your own pages of figures and charts, built by choosing. Share a page with a role.", part: Dashboards },
   // Shows only when EXPLORER in backend/app/access.py names a table.
@@ -45,7 +47,7 @@ function Entry({ app, title, note, fields, button, send, onDone, onBack }) {
     <div style={{ minHeight: "100vh", display: "flex", fontFamily: THEME.token.fontFamily }}>
       <div style={{ flex: 1, minWidth: 0, color: "#fff", padding: 56, display: "flex", flexDirection: "column", justifyContent: "space-between",
                     background: `${glow("15% 10%", thin(BRAND.primary, 0.45))}, ${glow("90% 95%", thin(BRAND.glow, 0.25))}, ${BRAND.rail}` }}>
-        <img src={BRAND.logoOnDark} alt={BRAND.name} style={{ height: 28, alignSelf: "flex-start" }} />
+        <img src={BRAND.logoOnDark} alt={BRAND.name} style={{ height: 48, alignSelf: "flex-start" }} />
         <div style={{ alignSelf: "center", width: "min(640px, 100%)" }}>
           <div style={{ fontSize: 72, lineHeight: 1.1, fontWeight: 500, letterSpacing: -1.5, textTransform: "capitalize" }}>{app}</div>
           <div style={{ fontSize: 18, color: BRAND.railText, marginTop: 16 }}>Your data, checked, versioned and ready to use.</div>
@@ -93,6 +95,7 @@ function Figure({ ask }) {
 const Home = ({ me, screens, onOpen }) => (
   <>
     <PageTitle title={`Welcome, ${nameOf(me)}`} note={screens.length ? "Where would you like to go?" : "No screen is open to you yet. Ask an admin for a role."} />
+    {me.screens.accounts && <Months onOpen={onOpen} />}
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 360px))", gap: 24 }}>
       {screens.map((one) => (
         <Panel key={one.name} hoverable style={{ marginBottom: 0 }} onClick={() => onOpen(one.name)}>
@@ -113,8 +116,10 @@ function App() {
   const [app, setApp] = useState("");
   const [core, setCore] = useState("");
   // The open screen lives in the address (#<screen name>), so a reload, the back button and a link keep the user on it.
+  // What stands after the name (#accounts/2026-12/2) goes to the screen as `path`: what is open inside it.
   const inAddress = () => window.location.hash.slice(1) || "home";
-  const [screen, setScreen] = useState(inAddress);
+  const [address, setScreen] = useState(inAddress);
+  const [screen, ...path] = address.split("/");
   const go = (name, replace) => {
     window.history[replace ? "replaceState" : "pushState"](null, "", name === "home" ? window.location.pathname : `#${name}`);
     setScreen(name);
@@ -146,7 +151,7 @@ function App() {
   return (
     <Shell title={app} core={core} me={me} entries={[{ name: "home", label: "Home", icon: <HomeOutlined /> }, ...open]} current={screen} onOpen={go}
            onPassword={() => setScreen("password")} onLogout={() => axios.post("/api/logout").then(() => { go("home", true); setMe(null); })}>
-      <React.Suspense fallback={<Loading />}><Part me={me} screens={open} onOpen={go} /></React.Suspense>
+      <React.Suspense fallback={<Loading />}><Part me={me} screens={open} path={path} onOpen={go} /></React.Suspense>
     </Shell>
   );
 }

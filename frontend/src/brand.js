@@ -1,16 +1,17 @@
 // The brand and the look, in one place. Screens take colours and sizes from here, never their own.
-import logoOnDark from "./assets/logo-white.svg";
+import logoOnDark from "./assets/kesar-valley-logo.svg";
 import logoOnLight from "./assets/logo-color.svg";
 
 export const BRAND = {
-  name: "",             // shown in the menu, on the login page and the browser tab; empty shows the solution's name
+  name: "Customer Register",             // shown in the menu, on the login page and the browser tab; empty shows the solution's name
   logoOnDark,   // on the dark menu and the login page
   logoOnLight,
-  primary: "#1677ff",   // the main colour, as # and six digits
-  glow: "#38bdf8",      // the second light on the login page: a lighter shade of the main colour
+  primary: "#b45309",   // the main colour, as # and six digits
+  glow: "#fbbf24",      // the second light on the login page: a lighter shade of the main colour
   page: "#f4f6fa",      // behind the white panels
   pageWidth: 1680,      // screens start beside the menu and use the width up to here, so lines stay readable
   line: "#e6eaf0",      // thin lines and panel edges
+  attention: "#f97316", // the outline of a figure that needs a look
   soft: "#64748b",      // quiet text
   rail: "#0f172a",
   railHover: "#1e293b",
