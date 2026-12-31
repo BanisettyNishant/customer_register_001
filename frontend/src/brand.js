@@ -3,7 +3,7 @@ import logoOnDark from "./assets/logo-white.svg";
 import logoOnLight from "./assets/logo-color.svg";
 
 export const BRAND = {
-  name: "",             // shown in the menu, on the login page and the browser tab; empty shows the solution's name
+  name: "Customer Register",             // shown in the menu, on the login page and the browser tab; empty shows the solution's name
   logoOnDark,   // on the dark menu and the login page
   logoOnLight,
   primary: "#1677ff",   // the main colour, as # and six digits
