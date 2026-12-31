@@ -55,8 +55,8 @@ export default function AccountRows({ me, month, version, onOpen }) {
           <Stat title="Warnings" value={number(about.warnings)} attention={about.warnings > 0} />
         </Tiles>
       )}
-      <Tabs activeKey={asked.warned ? "warned" : "all"} onChange={(key) => ask("warned")(key === "warned")}
-            items={[{ key: "all", label: "All rows" }, { key: "warned", label: "Warnings: dormant with a balance above 10,00,000" }]} />
+      <Tabs activeKey={asked.warned || "all"} onChange={(key) => ask("warned")(key === "all" ? "" : key)}
+            items={[{ key: "all", label: "All rows" }, ...(about?.warned || []).map((one) => ({ key: one.name, label: `${one.name} (${number(one.rows)})` }))]} />
       <Panel flush>
         <Space wrap style={{ padding: "16px 20px" }}>
           <TextField placeholder="Search account number" style={{ width: 220 }} onChange={(event) => ask("search")(event.target.value)} />

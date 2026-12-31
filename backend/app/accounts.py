@@ -50,9 +50,11 @@ FOUND = "Found in the version"  # beside each row of a late file: whether the ve
 PERSONAL = {"Mobile": "mobile"}
 STEPS = ["Reading the file", "Checking the columns", "Checking every row", "Storing the version"]
 
-# The warning on a dormant account. The rule looks at the file, WARNED at the stored rows: keep them the same.
+# The warnings, each with the stored rows behind it. The rules look at the file, these filters at the stored rows: keep them the same.
 DORMANT_LIMIT = 1_000_000
-WARNED = [Filter("Status", "=", "Dormant"), Filter("Balance", ">", DORMANT_LIMIT)]
+MAY_BE_EMPTY = ["Customer name", "Branch code", "Opened on", "Balance"]  # an empty one is accepted, with a warning
+WARNED = {"Dormant with a balance above 10,00,000": [Filter("Status", "=", "Dormant"), Filter("Balance", ">", DORMANT_LIMIT)]}
+WARNED |= {f"{name} is empty": [Filter(name, "is_empty", None)] for name in MAY_BE_EMPTY}
 
 WRITTEN_DATE = "cast(try_strptime(\"Opened on\", '%d-%m-%Y') as date)"
 # A date cell of Excel arrives as 2026-01-05, or as its day number when the column starts with an empty or a text cell.
@@ -63,8 +65,8 @@ MONEY = 'try_cast("Balance" as decimal(17,2))'
 
 def rules(opened: str) -> list[dict]:
     """The checks on a file, with the reason the user reads. ``opened``: how the opening date is read in this type of file."""
-    def filled(column):
-        return {"name": f"{column} is filled", "message": f"{column} is empty", "template": "not_empty", "params": {"column": column}}
+    def filled(column, **more):
+        return {"name": f"{column} is filled", "message": f"{column} is empty", "template": "not_empty", "params": {"column": column}, **more}
 
     def listed(column, name):
         return {"name": f"{column} is on its list", "message": f"{column} is not on the list of allowed values",
@@ -88,6 +90,7 @@ def rules(opened: str) -> list[dict]:
          "expression": f'"Balance" is null or coalesce({MONEY} = try_cast("Balance" as decimal(38,10)), false)'},
         {"name": "Balance is not negative", "message": "Balance is negative", "expression": f"coalesce({MONEY} >= 0, true)"},
         ten_digits("Mobile"),
+        *(filled(column, severity="warning") for column in MAY_BE_EMPTY),
         {"name": "Dormant with a high balance", "message": "Dormant account with a balance above 10,00,000", "severity": "warning",
          "expression": f"not coalesce(\"Status\" = 'Dormant' and {MONEY} > {DORMANT_LIMIT}, false)"},
     ]
@@ -193,7 +196,10 @@ def load_file(db, job_id: int, path: str, file_name: str, day: datetime.date, us
     if read.errors:  # the rules above find these with their rows; this is the net below them, so no value is ever lost silently
         refuse(db, load, [{"reason": f"{one.column} has values that cannot be read, for example {one.examples[0]}", "rows": one.count}
                           for one in read.errors], row_count=row_count)
-    written = write_versioned(protect(shape(read.table, COLUMNS).table), core, db, *ITEM, day, FOLDER, created_by=user_name,
+    blank = {"Customer name", "Branch code"}  # of only spaces: the warnings count it as empty, so it is stored as empty
+    stored = shape(read.table, COLUMNS).table
+    stored = stored.select([f'nullif(trim("{one.name}"), \'\') as "{one.name}"' if one.name in blank else f'"{one.name}"' for one in COLUMNS])
+    written = write_versioned(protect(stored), core, db, *ITEM, day, FOLDER, created_by=user_name,
                               definition_id=definition_on(db, *ITEM, day).id, append=late, version=version)
     if late and (len(live_files(db, *ITEM, day, version=version)) != len(there) + 1 or latest(db, day) != version):
         db.rollback()  # another file came in between: this one was not checked against its rows

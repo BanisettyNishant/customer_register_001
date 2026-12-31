@@ -119,9 +119,16 @@ def failing_rows(job_id: int, user: User = may_look):
         item_type=accounts.ITEM[0], item_id=accounts.ITEM[1]))
 
 
+def rows_behind(paths: list[str], warning: str, access) -> int:
+    try:
+        return read_stored_data(paths, settings.core_settings(), filters=accounts.WARNED[warning], page_size=1, access=access).total_rows
+    except CoreError:  # the user's data access hides the column
+        return 0
+
+
 @api.get("/months/{month}/versions/{version}")
 def one_version(month: str, version: int, user: User = may_look):
-    """A version with the values its filters offer."""
+    """A version with the values its filters offer, and how many rows stand behind each kind of warning."""
     access = data_access(user, accounts.TABLE)
     with Session(settings.engine()) as db:
         one, paths = stored_version(db, month, version)
@@ -129,22 +136,25 @@ def one_version(month: str, version: int, user: User = may_look):
             branches = totals(paths, ["Branch code"], [[None, "count"]], settings.core_settings(), subtotals=False, access=access).rows
         except CoreError:  # the user's data access hides the branch: no filter on it
             branches = []
+        behind = {name: rows_behind(paths, name, access) for name in accounts.WARNED}
         lists = {name: [value.code for value in list_values(db, name, active_only=False)] for name in ("account_type", "account_status")}
-    return {**one, "choices": {"branch": [row["Branch code"] for row in branches if row["Branch code"]],
+    return {**one, "warned": [{"name": name, "rows": count} for name, count in behind.items() if count], "choices": {"branch": [row["Branch code"] for row in branches if row["Branch code"]],
                                "account_type": lists["account_type"], "status": lists["account_status"]}}
 
 
 @api.get("/months/{month}/versions/{version}/rows")
 def rows(month: str, version: int, page: int = 1, page_size: int = 50, search: str = "", branch: str = "", account_type: str = "",
-         status: str = "", warned: bool = False, user: User = may_look):
-    """One page of a version. ``warned``: only the rows behind its warnings."""
+         status: str = "", warned: str = "", user: User = may_look):
+    """One page of a version. ``warned``: only the rows behind this kind of warning."""
+    if warned and warned not in accounts.WARNED:
+        raise HTTPException(400, "There is no such warning.")
     access = data_access(user, accounts.TABLE)
     filters = [Filter(column, sign, value.strip()) for column, sign, value in (
         ("Account number", "contains", search), ("Branch code", "=", branch), ("Account type", "=", account_type), ("Status", "=", status)) if value.strip()]
     with Session(settings.engine()) as db:
         _, paths = stored_version(db, month, version)
     try:
-        found = read_stored_data(paths, settings.core_settings(), filters=filters + (accounts.WARNED if warned else []), page=page,
+        found = read_stored_data(paths, settings.core_settings(), filters=filters + accounts.WARNED.get(warned, []), page=page,
                                  page_size=page_size, sort=[("Account number", "asc")], through=accounts.readable, decimals_as_numbers=True, access=access)
     except CoreError as error:
         raise HTTPException(400, str(error))

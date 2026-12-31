@@ -28,3 +28,4 @@ After "In short:" stand one or two plain sentences on what this app is for and w
 | 18 | Compare two versions of the same month or of two months: accounts added, removed and changed, with the old and the new value side by side. | The user can compare two versions | 31 Dec 2026 |
 | 19 | Download a version, or the result of a comparison, to Excel. A large file is made behind and is on the list of today's work. | The user can download a version or a comparison to Excel | 31 Dec 2026 |
 | 20 | A Data officer may also delete, restore and show a full mobile. A Viewer may compare and download, and may not load, delete, restore or show. | The user can delete a version and restore it | 31 Dec 2026 |
+| 21 | An empty customer name, branch code, opening date or balance is accepted and counts as a warning. The version shows for each kind of warning its number and the rows behind it. | The user can load a month's file as a new version | 31 Dec 2026 |

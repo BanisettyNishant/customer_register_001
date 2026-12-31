@@ -18,7 +18,7 @@ The user tested phase 1 and asked for phases 2 and 3 in one go (31 December 2026
 - "Latest version" is the newest one that is not deleted. Late rows that break a check refuse only the late file.
 - A month is stored under its last day. The stored columns have the names of the customer's file ("Account number"), so screens and downloads need no second set of names.
 - The checks run on the file as text, so the failing rows show the value as it was written. CSV and Excel have their own set of rules (core's stage), because Excel hands over a date cell in another form.
-- An empty name, branch code, opening date or balance is accepted: the requirement names no check for it.
+- An empty name, branch code, opening date or balance is accepted with a warning (the user's choice on 31 December 2026). Core's filters only combine with "and", so each kind of warning has its own list on the version. A row with two kinds counts as two warnings.
 - A column the file has beyond the eight is left out, and the list of today's work names it.
 - The rules are saved once by `starting_data`. A changed text or condition in `accounts.py` does not reach an app that already runs: save the rule again with its `rule_id`.
 - A late file is matched against the stored accounts first. The result is a helper column ("Found in the version") that one more rule reads (stages `csv_late`, `xlsx_late`), so the reason and the failing rows work as for every other check. The helper column is never stored.
