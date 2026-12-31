@@ -1,9 +1,15 @@
 """The user can open a version, search and filter its rows."""
 
+import pathlib
+
 import pytest
 from fastapi.testclient import TestClient
 
-from accounts_help import GOOD, KIRAN, MOBILES, download, limited, load, nobody, numbers, officer, row, rows, viewer  # noqa: F401
+from sqlalchemy.orm import Session
+from wekalp_core.stored_files import live_files
+
+from accounts_help import GOOD, KIRAN, MOBILES, download, limited, load, months, nobody, numbers, officer, row, rows, viewer  # noqa: F401
+from app import accounts, accounts_api, settings
 
 AT = "/api/accounts/months/2022-05/versions/1"
 
@@ -121,6 +127,36 @@ def test_a_role_that_does_not_see_the_account_number(client, masked):
 def test_a_role_that_sees_one_branch(client):
     """Open a version as a user who may see only the accounts of branch BR002.
 
-    Only the two accounts of that branch are shown, and only that branch can be chosen."""
+    Only the two accounts of that branch are shown, and only that branch can be chosen. The top of the version counts 2 rows and 1 warning,
+    while the list of months still shows the 4 rows of the whole version."""
     who = limited(client, "one_branch", rows=[("Branch code", "=", "BR002")], masked=["Mobile"])
     assert numbers(who, "2022-05") == ["1234567890", "2234567890"] and who.get(AT).json()["choices"]["branch"] == ["BR002"]
+    about = who.get(AT).json()
+    assert (about["rows"], about["warnings"], months(who)["2022-05"]["latest"]["rows"]) == (2, 1, 4)
+
+
+@pytest.mark.case("edge", 26)
+def test_a_warning_the_user_may_not_see_is_not_counted(client):
+    """Open a version with one dormant account above 10,00,000 as a user who may see only branch BR001, and as one who does not see the status.
+
+    The first sees 1 row, the second all 4. Neither is told of a warning."""
+    for name, grant, seen in (("branch_one", {"rows": [("Branch code", "=", "BR001")]}, 1), ("no_status", {"columns": ["Account number", "Balance"]}, 4)):
+        about = limited(client, name, masked=["Mobile"], **grant).get(AT).json()
+        assert (about["rows"], about["warnings"], about["warned"]) == (seen, 0, []), name
+
+
+@pytest.mark.case("edge", 8)
+def test_a_failure_of_the_storage_is_shown(officer, viewer, caplog):
+    """Take the stored file of a version away, as if the storage had failed, then open the version, its rows and a comparison with it.
+
+    Each time the user is told that something failed, and it is written down. Nobody is told that there are no warnings or that their access
+    is the reason."""
+    load(officer, "2022-09", GOOD)
+    with Session(settings.engine()) as db:
+        [path] = live_files(db, *accounts.ITEM, accounts_api.day_of("2022-09"), version=1)
+    (pathlib.Path(settings.core_settings().storage.root) / path).unlink()
+    at = "/api/accounts/months/2022-09/versions/1"
+    for asked in (at, f"{at}/rows", "/api/accounts/compare/2022-05/1/2022-09/1"):
+        caplog.clear()
+        said = viewer.get(asked)
+        assert said.status_code >= 400 and "access" not in said.json()["detail"] and caplog.records, asked

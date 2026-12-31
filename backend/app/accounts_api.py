@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from wekalp_core.common import CoreError
+from wekalp_core.data_dates import date_for
 from wekalp_core.download import download, download_rows
 from wekalp_core.jobs import get_job, list_jobs, sweep_jobs
 from wekalp_core.read_stored_data import Filter, read_stored_data
@@ -39,11 +40,12 @@ class Account(BaseModel):
 
 
 def day_of(month: str) -> datetime.date:
+    """"2026-12" -> 31 December 2026, the date the month is stored under."""
     try:
-        datetime.datetime.strptime(month, "%Y-%m")
-        return accounts.last_day(month)
+        first = datetime.datetime.strptime(month, "%Y-%m").date()
     except ValueError:
         raise HTTPException(400, "Choose a month.")
+    return date_for({"unit": "month_end", "count": 0}, first)
 
 
 def stored_version(db, month: str, version: int, in_use: bool = False) -> tuple[dict, list[str]]:
@@ -124,26 +126,25 @@ def failing_rows(job_id: int, user: User = may_look):
         item_type=accounts.ITEM[0], item_id=accounts.ITEM[1]))
 
 
-def rows_behind(paths: list[str], warning: str, access) -> int:
-    try:
-        return read_stored_data(paths, settings.core_settings(), filters=accounts.WARNED[warning], page_size=1,
-                                through=accounts.readable, access=access).total_rows
-    except CoreError:  # the user's data access hides or masks the column
-        return 0
+def count(paths: list[str], access, filters=None) -> int:
+    """How many rows this user may see."""
+    return read_stored_data(paths, settings.core_settings(), filters=filters, page_size=1, through=accounts.readable, access=access).total_rows
 
 
 @api.get("/months/{month}/versions/{version}")
 def one_version(month: str, version: int, user: User = may_look):
-    """A version with the values its filters offer, and how many rows stand behind each kind of warning."""
+    """A version with the values its filters offer. Its rows and warnings are counted as far as this user may see them."""
     access = data_access(user, accounts.TABLE)
     with Session(settings.engine()) as db:
         one, paths = stored_version(db, month, version)
         full = accounts.seen_in_full(paths, access)  # a search or filter is offered only on these
         branches = totals(paths, ["Branch code"], [[None, "count"]], settings.core_settings(), subtotals=False, access=access).rows if "Branch code" in full else []
-        behind = {name: rows_behind(paths, name, access) for name in accounts.WARNED}
+        behind = {name: count(paths, access, filters) for name, filters in accounts.WARNED.items() if {one.column for one in filters} <= set(full)}
+        seen = {"rows": count(paths, access), "warnings": sum(behind.values())}
         lists = {name: [value.code for value in list_values(db, name, active_only=False)] for name in ("account_type", "account_status")}
-    return {**one, "warned": [{"name": name, "rows": count} for name, count in behind.items() if count], "in_full": full, "choices": {"branch": [row["Branch code"] for row in branches if row["Branch code"]],
-                               "account_type": lists["account_type"], "status": lists["account_status"]}}
+    return {**one, **seen, "warned": [{"name": name, "rows": number} for name, number in behind.items() if number], "in_full": full,
+            "choices": {"branch": [row["Branch code"] for row in branches if row["Branch code"]],
+                        "account_type": lists["account_type"], "status": lists["account_status"]}}
 
 
 @api.get("/months/{month}/versions/{version}/rows")

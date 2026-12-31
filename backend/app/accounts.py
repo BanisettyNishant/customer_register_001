@@ -4,7 +4,6 @@ A month is stored under its last day. All the work with files, checks and versio
 account is, what makes a file wrong, and in which order core's steps run.
 """
 
-import calendar
 import dataclasses
 import datetime
 import itertools
@@ -119,12 +118,6 @@ def starting_data(db) -> None:
     grant_data(db, TABLE, role=ADMIN_ROLE, masked=list(PERSONAL), granted_by="setup")
     grant_data(db, TABLE, role="data_officer", masked=list(PERSONAL), granted_by="setup")
     grant_data(db, TABLE, role="viewer", masked=list(PERSONAL), granted_by="setup")
-
-
-def last_day(month: str) -> datetime.date:
-    """"2026-12" -> 31 December 2026, the date the month is stored under."""
-    year, number = int(month[:4]), int(month[5:])
-    return datetime.date(year, number, calendar.monthrange(year, number)[1])
 
 
 def protect(table):
@@ -283,13 +276,16 @@ def restore(db, day: datetime.date, version: int, user_name: str) -> None:
 
 def seen_in_full(paths: list[str], access, names=None) -> list[str]:
     """The columns this user sees in full. Core refuses to filter or sort on one that is hidden or masked, so it is asked."""
+    def look(filters=None):
+        read_stored_data(paths, settings.core_settings(), filters=filters, page_size=1, with_total=False, through=readable, access=access)
+
     def works(name):
         try:
-            read_stored_data(paths, settings.core_settings(), filters=[Filter(name, "is_empty", None)], page_size=1, with_total=False,
-                             through=readable, access=access)
+            look([Filter(name, "is_empty", None)])
             return True
         except CoreError:
             return False
+    look()  # a failure of the storage or the engine shows here and is not taken for a column the user may not see
     return [name for name in names or [one.name for one in COLUMNS] if name not in PERSONAL and works(name)]
 
 

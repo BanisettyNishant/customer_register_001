@@ -28,8 +28,8 @@ export function Months({ onOpen, again }) {
   const columns = [
     { title: "Month", render: (_, one) => <span style={{ fontWeight: 500 }}>{monthName(one.month)}</span> },
     { title: "Latest version", render: (_, one) => (one.latest ? `Version ${one.latest.version}` : <Quiet>All versions are deleted</Quiet>) },
-    { title: "Rows", align: "right", render: latest((version) => number(version.rows)) },
-    { title: "Warnings", align: "right", render: latest((version) => <Warnings count={version.warnings} />) },
+    { title: "Rows, whole version", align: "right", render: latest((version) => number(version.rows)) },
+    { title: "Warnings, whole version", align: "right", render: latest((version) => <Warnings count={version.warnings} />) },
     { title: "Loaded", render: latest((version) => <>{dayjs(version.when).format("DD MMM YYYY HH:mm")} <Quiet>by {version.by}</Quiet></>) },
   ];
   return (
@@ -174,9 +174,9 @@ function Versions({ me, month, again, onOpen, onChanged }) {
     { title: "Version", render: (_, one) => <span style={{ fontWeight: 500 }}>Version {one.version}</span> },
     { title: "State", render: (_, one) => (one.deleted ? <><Tag color="red">Deleted</Tag><Quiet>{one.reason} (by {one.deleted_by})</Quiet></> : <Tag color="green">Kept</Tag>) },
     { title: "Loaded", render: (_, one) => <>{dayjs(one.when).format("DD MMM YYYY HH:mm")} <Quiet>by {one.by}</Quiet></> },
-    { title: "Rows", align: "right", render: (_, one) => number(one.rows) },
+    { title: "Rows, whole version", align: "right", render: (_, one) => number(one.rows) },
     { title: "Files", align: "right", render: (_, one) => number(one.files) },
-    { title: "Warnings", align: "right", render: (_, one) => <Warnings count={one.warnings} /> },
+    { title: "Warnings, whole version", align: "right", render: (_, one) => <Warnings count={one.warnings} /> },
     { title: "File names", render: (_, one) => <Quiet>{one.file_names.join(", ")}</Quiet> },
     { title: "", align: "right", onCell: () => ({ onClick: (event) => event.stopPropagation(), style: { cursor: "default" } }), render: (_, one) => (one.deleted
         ? me.actions.includes("restore_version") && <Button type="link" onClick={() => restore(one)}>Restore</Button>
