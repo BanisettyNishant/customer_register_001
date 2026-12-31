@@ -180,10 +180,11 @@ export const Menu = ({ items, children }) => (
 
 // One figure with its name, for the top of a screen. `children` sit under the figure, `extra` on the right of the name.
 // `change`: the change against the point before, in per cent. It shows as an arrow up, down or flat beside the figure.
-export const Stat = ({ title, value, change, extra, children, style }) => {
+// `attention`: an orange outline, for a figure the user should look at.
+export const Stat = ({ title, value, change, extra, attention, children, style }) => {
   const [colour, arrow] = change > 0 ? ["#16a34a", <ArrowUpOutlined />] : change < 0 ? ["#dc2626", <ArrowDownOutlined />] : [BRAND.soft, <MinusOutlined />];
   return (
-    <Panel style={{ marginBottom: 0, ...style }}>
+    <Panel style={{ marginBottom: 0, ...(attention && { border: `2px solid ${BRAND.attention}` }), ...style }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><Quiet>{title}</Quiet>{extra}</div>
       <div style={{ fontSize: 24, fontWeight: 500, margin: "4px 0 8px" }}>
         {value}

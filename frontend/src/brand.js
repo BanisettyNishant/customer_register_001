@@ -11,6 +11,7 @@ export const BRAND = {
   page: "#f4f6fa",      // behind the white panels
   pageWidth: 1680,      // screens start beside the menu and use the width up to here, so lines stay readable
   line: "#e6eaf0",      // thin lines and panel edges
+  attention: "#f97316", // the outline of a figure that needs a look
   soft: "#64748b",      // quiet text
   rail: "#0f172a",
   railHover: "#1e293b",

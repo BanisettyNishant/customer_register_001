@@ -18,3 +18,4 @@ After "In short:" stand one or two plain sentences on what this app is for and w
 | 8 | Open a version and look at its rows, page by page, with a search on account number and filters on branch, account type and status. | The user can open a version, search and filter its rows | 31 Dec 2026 |
 | 9 | On every screen and in every download the mobile shows only its last four digits. | The user can open a version, search and filter its rows | 31 Dec 2026 |
 | 10 | A Data officer may load files. A Viewer may look and may not load. | The user can load a month's file as a new version | 31 Dec 2026 |
+| 11 | On an opened version, the Warnings box has an orange outline when there is at least one warning. | The user can open a version, search and filter its rows | 31 Dec 2026 |

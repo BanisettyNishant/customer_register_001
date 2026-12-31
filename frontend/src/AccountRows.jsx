@@ -36,7 +36,7 @@ export default function AccountRows({ month, version, onOpen }) {
         <Tiles>
           <Stat title="Rows" value={number(about.rows)} />
           <Stat title="Files" value={number(about.files)} />
-          <Stat title="Warnings" value={number(about.warnings)} />
+          <Stat title="Warnings" value={number(about.warnings)} attention={about.warnings > 0} />
         </Tiles>
       )}
       <Tabs activeKey={asked.warned ? "warned" : "all"} onChange={(key) => ask("warned")(key === "warned")}
