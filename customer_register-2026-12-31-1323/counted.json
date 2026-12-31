@@ -1,0 +1,74 @@
+{
+ "app": "customer_register",
+ "reviewer": "0.1",
+ "core": "0.1.0",
+ "starter": "20e6028",
+ "app_state": "commit 88630a5",
+ "tests": "138 passed, 1 skipped in 88.35s (0:01:28)",
+ "lines": {
+  "core": 5009,
+  "starter": 2580,
+  "app": 898
+ },
+ "reused_percent": 89,
+ "core_percent": 59,
+ "modules_used": [
+  "audit",
+  "calendars",
+  "check_file",
+  "compare_versions",
+  "dashboards",
+  "data_access",
+  "data_dates",
+  "data_quality",
+  "definition_versions",
+  "download",
+  "encryption",
+  "files",
+  "jobs",
+  "match_lists",
+  "notifications",
+  "query",
+  "read_file",
+  "read_stored_data",
+  "reference_lists",
+  "shape",
+  "stored_files",
+  "timers",
+  "totals",
+  "users",
+  "write_versioned"
+ ],
+ "modules_in_core": 31,
+ "about": "The bank's branches send their customer accounts every month. Data officers load and check the files, every version is kept, and viewers look at them.",
+ "requirements": 26,
+ "screens": 9,
+ "backend_calls": 59,
+ "new_libraries": [],
+ "house_rules": [
+  "The app runs a command of the operating system",
+  "The app runs text as code (eval or exec)",
+  "The check of certificates is switched off",
+  "Debug mode is left on",
+  "The app talks to the storage or a login service directly instead of through core",
+  "The app reads or writes data files with a library of its own (core does this)",
+  "The app calls an address outside itself"
+ ],
+ "changed_tests": [
+  "backend/tests/picture_data.py"
+ ],
+ "findings": [
+  {
+   "check": 14,
+   "effect": "remark",
+   "plain": "A ready starter file was changed or removed.",
+   "detail": "backend/app/timers.py changed"
+  },
+  {
+   "check": 14,
+   "effect": "remark",
+   "plain": "A ready starter file was changed or removed.",
+   "detail": "frontend/src/Shell.jsx changed"
+  }
+ ]
+}
