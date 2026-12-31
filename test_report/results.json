@@ -33,6 +33,23 @@
     "Not tested": 1
    },
    "what": "New requirements: 22, 23, 24, 25, 26; 12 new test cases."
+  },
+  {
+   "no": 3,
+   "on": "31 Dec 2026, 19:31",
+   "commit": "ef571ad",
+   "requirements": {
+    "Passed": 25,
+    "Passed in part": 1,
+    "Failed": 0,
+    "Not tested": 0
+   },
+   "cases": {
+    "Passed": 102,
+    "Failed": 0,
+    "Not tested": 1
+   },
+   "what": "4 new test cases."
   }
  ],
  "requirements": [
@@ -48,7 +65,7 @@
   },
   {
    "no": 2,
-   "requirement": "A file that breaks a check is refused as a whole and nothing of it is kept. The checks: all eight columns are there, the account number is 10 digits and not empty, an account number appears only once, account type and status are on their lists, the opening date is written as dd-mm-yyyy and not in the future, the balance is an amount with at most two decimals and not negative, the mobile is 10 digits.",
+   "requirement": "A file that breaks a check is refused as a whole and nothing of it is kept. The checks: all eight columns are there, the account number is 10 digits and not empty, an account number appears only once, account type and status are on their lists, the opening date is written exactly as dd-mm-yyyy (two digits, two digits, four digits, so 5-1-2020 or 05-01-20 is refused; a date cell of Excel is accepted) and not in the future, the balance is an amount with at most two decimals and not negative, the mobile is 10 digits.",
    "task": "The user can load a month's file as a new version",
    "result": "Passed",
    "pictures": [
@@ -269,7 +286,7 @@
   },
   {
    "no": 26,
-   "requirement": "When an administrator hides or masks a column for a role on the Users screen, the rows of a version still open for that role, without a search or filter on that column.",
+   "requirement": "When an administrator hides or masks a column for a role on the Users screen, the rows of a version still open for that role, without a search or filter on that column. The rows and warnings at the top of an opened version are counted as far as the user may see them; the month lists show the figures of the whole version and say so.",
    "task": "The user can open a version, search and filter its rows",
    "result": "Passed",
    "pictures": [],
@@ -950,6 +967,61 @@
    "no": "2.25"
   },
   {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Load a file with two good rows and one wrong value, such as an account number of 9 digits, an unknown status, an opening date of tomorrow, a balance of -0.01 or a word in place of the balance.",
+   "must": "The whole file is refused with the right reason for 1 row, and the month stays without a version.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.26"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Load a file with two good rows and one wrong value, such as an account number of 9 digits, an unknown status, an opening date of tomorrow, a balance of -0.01 or a word in place of the balance.",
+   "must": "The whole file is refused with the right reason for 1 row, and the month stays without a version.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.27"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Load a file with two good rows and one wrong value, such as an account number of 9 digits, an unknown status, an opening date of tomorrow, a balance of -0.01 or a word in place of the balance.",
+   "must": "The whole file is refused with the right reason for 1 row, and the month stays without a version.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.28"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Load a file with two good rows and one wrong value, such as an account number of 9 digits, an unknown status, an opening date of tomorrow, a balance of -0.01 or a word in place of the balance.",
+   "must": "The whole file is refused with the right reason for 1 row, and the month stays without a version.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.29"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Load a file with two good rows and one wrong value, such as an account number of 9 digits, an unknown status, an opening date of tomorrow, a balance of -0.01 or a word in place of the balance.",
+   "must": "The whole file is refused with the right reason for 1 row, and the month stays without a version.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.30"
+  },
+  {
    "type": "Unit",
    "rows": [
     2
@@ -958,7 +1030,7 @@
    "must": "The file is refused, and the reason counts both rows.",
    "result": "Passed",
    "why": "",
-   "no": "2.26"
+   "no": "2.31"
   },
   {
    "type": "Unit",
@@ -969,7 +1041,29 @@
    "must": "The file is refused with both reasons.",
    "result": "Passed",
    "why": "",
-   "no": "2.27"
+   "no": "2.32"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Load an Excel file with the opening dates 5-1-2020 and 05-01-20 written as text, then one with the same day as a real date cell.",
+   "must": "The first is refused with 2 rows for the date. The second is accepted with 5 January 2020.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.33"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    2
+   ],
+   "tried": "Put the earlier, looser date check back, as in an app that was set up before the change, and start the app again.",
+   "must": "After the start a file with the date 5-1-2020 is refused, and no check stands there twice.",
+   "result": "Passed",
+   "why": "",
+   "no": "2.34"
   },
   {
    "type": "Edge case",
@@ -980,7 +1074,7 @@
    "must": "The file is accepted, and the zeros of the account number are kept.",
    "result": "Passed",
    "why": "",
-   "no": "2.28"
+   "no": "2.35"
   },
   {
    "type": "Edge case",
@@ -991,7 +1085,7 @@
    "must": "Both are refused in plain words, and nothing is kept.",
    "result": "Passed",
    "why": "",
-   "no": "2.29"
+   "no": "2.36"
   },
   {
    "type": "Edge case",
@@ -1241,10 +1335,32 @@
     26
    ],
    "tried": "Open a version as a user who may see only the accounts of branch BR002.",
-   "must": "Only the two accounts of that branch are shown, and only that branch can be chosen.",
+   "must": "Only the two accounts of that branch are shown, and only that branch can be chosen. The top of the version counts 2 rows and 1 warning, while the list of months still shows the 4 rows of the whole version.",
    "result": "Passed",
    "why": "",
    "no": "26.4"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    26
+   ],
+   "tried": "Open a version with one dormant account above 10,00,000 as a user who may see only branch BR001, and as one who does not see the status.",
+   "must": "The first sees 1 row, the second all 4. Neither is told of a warning.",
+   "result": "Passed",
+   "why": "",
+   "no": "26.5"
+  },
+  {
+   "type": "Edge case",
+   "rows": [
+    8
+   ],
+   "tried": "Take the stored file of a version away, as if the storage had failed, then open the version, its rows and a comparison with it.",
+   "must": "Each time the user is told that something failed, and it is written down. Nobody is told that there are no warnings or that their access is the reason.",
+   "result": "Passed",
+   "why": "",
+   "no": "8.4"
   },
   {
    "type": "Unit",
