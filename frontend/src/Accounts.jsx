@@ -143,7 +143,8 @@ function DeleteVersion({ month, version, onClose, onDone }) {
   return (
     <Popup title={`Delete version ${version} of ${monthName(month)}`} open onClose={onClose}>
       <Form layout="vertical" onFinish={send}>
-        <Form.Item label="Reason" extra="The version stays on the list, marked as deleted, and can be restored.">
+        <Quiet style={{ display: "block", marginBottom: 16 }}>The version stays on the list, marked as deleted, and can be restored.</Quiet>
+        <Form.Item label="Reason">
           <TextArea value={reason} maxLength={500} autoFocus onChange={(event) => setReason(event.target.value)} />
         </Form.Item>
         <Button type="primary" danger htmlType="submit" block disabled={!reason.trim()}>Delete</Button>
