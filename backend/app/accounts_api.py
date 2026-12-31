@@ -5,11 +5,11 @@ import pathlib
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 from wekalp_core.common import CoreError
 from wekalp_core.download import download, download_rows
-from wekalp_core.jobs import list_jobs, sweep_jobs
+from wekalp_core.jobs import get_job, list_jobs, sweep_jobs
 from wekalp_core.read_stored_data import Filter, read_stored_data
 from wekalp_core.reference_lists import list_values
 from wekalp_core.stored_files import live_files
@@ -20,13 +20,14 @@ from . import accounts, settings
 from .access import allowed, data_access
 from .jobs import background
 from .send import receive, tracked
-from .tables import loads
+from .tables import loads, uploads
 
 api = APIRouter(prefix="/api/accounts")
 may_look = Depends(allowed("accounts"))
 JOB = "account_load"
 KINDS = {JOB: accounts.STEPS, "account_download": ["Making the file"]}  # the background work of this screen, and its steps
-SHOWN = 500  # accounts of each kind a comparison shows; the download has them all
+SHOWN = 500  # accounts of each kind a comparison shows; the download has more
+IN_A_FILE = 300_000  # accounts a downloaded comparison holds: core takes its rows from memory. A cut is told on the list of work
 
 
 class Reason(BaseModel):
@@ -79,8 +80,12 @@ def load(tasks: BackgroundTasks, file: UploadFile, month: str = Form(), late: bo
             raise HTTPException(400, f"{day:%B %Y} has no version to add rows to. Load the file as a new version.")
     path = receive(file, ("csv", "xlsx"))
     name = pathlib.PurePath(file.filename).name
-    return background(tasks, user, JOB, f"{'Add' if late else 'Load'} {name} {'to' if late else 'for'} {day:%B %Y}",
+    work = background(tasks, user, JOB, f"{'Add' if late else 'Load'} {name} {'to' if late else 'for'} {day:%B %Y}",
                       lambda db, job_id: accounts.load_file(db, job_id, path, name, day, user.user_name, late), *accounts.ITEM)
+    with Session(settings.engine()) as db:  # before the work begins, which is after this answer
+        db.execute(insert(uploads).values(job_id=work["job"], path=path))
+        db.commit()
+    return work
 
 
 @api.get("/work")
@@ -103,7 +108,11 @@ def work_of_today(user: User = may_look):
 def failing_rows(job_id: int, user: User = may_look):
     """The rows of a refused file that failed, with the reason beside each, as Excel."""
     with Session(settings.engine()) as db:
-        mine = any(one.id == job_id for one in list_jobs(db, user.user_name, kind=JOB, limit=1000))
+        try:
+            job = get_job(db, job_id)
+            mine = (job.user_name, job.kind) == (user.user_name, JOB)
+        except CoreError:  # there is no such work
+            mine = False
         found = db.execute(select(loads).where(loads.c.job_id == job_id)).first() if mine else None
     if not found or not found.bad_path:
         raise HTTPException(404, "There are no failing rows for this file.")
@@ -121,8 +130,9 @@ def failing_rows(job_id: int, user: User = may_look):
 
 def rows_behind(paths: list[str], warning: str, access) -> int:
     try:
-        return read_stored_data(paths, settings.core_settings(), filters=accounts.WARNED[warning], page_size=1, access=access).total_rows
-    except CoreError:  # the user's data access hides the column
+        return read_stored_data(paths, settings.core_settings(), filters=accounts.WARNED[warning], page_size=1,
+                                through=accounts.readable, access=access).total_rows
+    except CoreError:  # the user's data access hides or masks the column
         return 0
 
 
@@ -132,13 +142,11 @@ def one_version(month: str, version: int, user: User = may_look):
     access = data_access(user, accounts.TABLE)
     with Session(settings.engine()) as db:
         one, paths = stored_version(db, month, version)
-        try:
-            branches = totals(paths, ["Branch code"], [[None, "count"]], settings.core_settings(), subtotals=False, access=access).rows
-        except CoreError:  # the user's data access hides the branch: no filter on it
-            branches = []
+        full = accounts.seen_in_full(paths, access)  # a search or filter is offered only on these
+        branches = totals(paths, ["Branch code"], [[None, "count"]], settings.core_settings(), subtotals=False, access=access).rows if "Branch code" in full else []
         behind = {name: rows_behind(paths, name, access) for name in accounts.WARNED}
         lists = {name: [value.code for value in list_values(db, name, active_only=False)] for name in ("account_type", "account_status")}
-    return {**one, "warned": [{"name": name, "rows": count} for name, count in behind.items() if count], "choices": {"branch": [row["Branch code"] for row in branches if row["Branch code"]],
+    return {**one, "warned": [{"name": name, "rows": count} for name, count in behind.items() if count], "in_full": full, "choices": {"branch": [row["Branch code"] for row in branches if row["Branch code"]],
                                "account_type": lists["account_type"], "status": lists["account_status"]}}
 
 
@@ -153,9 +161,11 @@ def rows(month: str, version: int, page: int = 1, page_size: int = 50, search: s
         ("Account number", "contains", search), ("Branch code", "=", branch), ("Account type", "=", account_type), ("Status", "=", status)) if value.strip()]
     with Session(settings.engine()) as db:
         _, paths = stored_version(db, month, version)
+    # Without the account number in full, the other columns together keep the pages in one order.
+    order = accounts.seen_in_full(paths, access, [accounts.KEY]) or accounts.seen_in_full(paths, access)
     try:
         found = read_stored_data(paths, settings.core_settings(), filters=filters + accounts.WARNED.get(warned, []), page=page,
-                                 page_size=page_size, sort=[("Account number", "asc")], through=accounts.readable, decimals_as_numbers=True, access=access)
+                                 page_size=page_size, sort=[(name, "asc") for name in order], through=accounts.readable, decimals_as_numbers=True, access=access)
     except CoreError as error:
         raise HTTPException(400, str(error))
     kinds = {one.name: one.datatype.split("(")[0] for one in accounts.COLUMNS}
@@ -227,18 +237,19 @@ def compare(before_month: str, before: int, after_month: str, after: int, user: 
 
 
 def made_behind(tasks: BackgroundTasks, user: User, title: str, make) -> dict:
-    """Makes a download in the background. It is on the user's list of downloads and on the list of today's work."""
+    """Makes a download in the background. It is on the user's list of downloads and on the list of today's work.
+    ``make(db)`` gives core's result and how many rows there are in all."""
     def work(db, job_id):
         made = {}
 
         def keep(session):
-            made["file"] = make(session)
+            made["file"], made["of"] = make(session)
             return made["file"]
         try:
             download_id = tracked(user, title, keep)["id"]
         except HTTPException as error:  # the words are for the user, on the list of work
             raise accounts.AccountsError(error.detail)
-        return {"download": download_id, "rows": made["file"].row_count, "of": made["file"].total_rows}
+        return {"download": download_id, "rows": made["file"].row_count, "of": made["of"]}
     return background(tasks, user, "account_download", f"Download {title}", work, *accounts.ITEM)
 
 
@@ -248,14 +259,17 @@ def download_version(month: str, version: int, tasks: BackgroundTasks, user: Use
     with Session(settings.engine()) as db:
         _, paths = stored_version(db, month, version, in_use=True)
     title = f"{day_of(month):%B %Y}, version {version}"
-    return made_behind(tasks, user, title, lambda db: download(
-        paths, settings.core_settings(), file_format="xlsx", through=accounts.readable, access=access, file_name=f"Accounts {title}.xlsx",
-        db=db, downloaded_by=user.user_name, item_type=accounts.ITEM[0], item_id=accounts.ITEM[1]))
+
+    def make(db):
+        file = download(paths, settings.core_settings(), file_format="xlsx", through=accounts.readable, access=access, file_name=f"Accounts {title}.xlsx",
+                        db=db, downloaded_by=user.user_name, item_type=accounts.ITEM[0], item_id=accounts.ITEM[1])
+        return file, file.total_rows
+    return made_behind(tasks, user, title, make)
 
 
 @api.post("/compare/{before_month}/{before}/{after_month}/{after}/download")
 def download_comparison(before_month: str, before: int, after_month: str, after: int, tasks: BackgroundTasks, user: User = may_look):
-    """All accounts that were added, removed or changed, with the values of before and after side by side."""
+    """The accounts that were added, removed or changed, with the values of before and after side by side."""
     access = data_access(user, accounts.TABLE)
     with Session(settings.engine()) as db:
         old, new = two_versions(db, before_month, before, after_month, after)
@@ -263,7 +277,9 @@ def download_comparison(before_month: str, before: int, after_month: str, after:
 
     def make(db):
         core = settings.core_settings()
-        rows, columns = accounts.comparison_rows(accounts.compare(old, new, access, core.limits.download_max_rows))
+        found = accounts.compare(old, new, access, IN_A_FILE, together=IN_A_FILE)
+        differ = sum(found["counts"][kind] for kind in ("added", "removed", "changed"))
+        rows, columns = accounts.comparison_rows(found)
         return download_rows(rows, columns, core, "xlsx", f"Accounts {title}.xlsx", db=db, downloaded_by=user.user_name,
-                             item_type=accounts.ITEM[0], item_id=accounts.ITEM[1])
+                             item_type=accounts.ITEM[0], item_id=accounts.ITEM[1]), differ
     return made_behind(tasks, user, title, make)

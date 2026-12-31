@@ -33,10 +33,11 @@ export default function AccountRows({ me, month, version, onOpen }) {
     return () => { old = true; clearTimeout(timer); };
   }, [at, asked]);
   const ask = (name) => (value) => setAsked({ ...asked, [name]: value, page: 1 });
+  const full = (name) => about?.in_full.includes(name); // no search or filter on a column this user does not see in full
   const choices = (name) => (about?.choices[name] || []).map((value) => ({ value, label: value }));
   const columns = (data.columns || []).map(({ name, kind }) => (
     { title: name, dataIndex: name, align: kind === "decimal" ? "right" : undefined, render: (value, row) => (
-        name === "Mobile" && value && me.actions.includes("show_mobile") ? <Mobile key={row["Account number"]} at={at} account={row["Account number"]} masked={value} />
+        name === "Mobile" && value && full("Account number") && me.actions.includes("show_mobile") ? <Mobile key={row["Account number"]} at={at} account={row["Account number"]} masked={value} />
           : (SHOW[kind] || ((text) => text ?? "–"))(value)) }));
   return (
     <>
@@ -59,12 +60,12 @@ export default function AccountRows({ me, month, version, onOpen }) {
             items={[{ key: "all", label: "All rows" }, ...(about?.warned || []).map((one) => ({ key: one.name, label: `${one.name} (${number(one.rows)})` }))]} />
       <Panel flush>
         <Space wrap style={{ padding: "16px 20px" }}>
-          <TextField placeholder="Search account number" style={{ width: 220 }} onChange={(event) => ask("search")(event.target.value)} />
-          <Select placeholder="Any branch" options={choices("branch")} onChange={ask("branch")} />
-          <Select placeholder="Any account type" options={choices("account_type")} onChange={ask("account_type")} />
-          <Select placeholder="Any status" options={choices("status")} onChange={ask("status")} />
+          {full("Account number") && <TextField placeholder="Search account number" style={{ width: 220 }} onChange={(event) => ask("search")(event.target.value)} />}
+          {full("Branch code") && <Select placeholder="Any branch" options={choices("branch")} onChange={ask("branch")} />}
+          {full("Account type") && <Select placeholder="Any account type" options={choices("account_type")} onChange={ask("account_type")} />}
+          {full("Status") && <Select placeholder="Any status" options={choices("status")} onChange={ask("status")} />}
         </Space>
-        <Table rowKey={(row) => row["Account number"] ?? JSON.stringify(row)} rows={data.rows} columns={columns} empty="No account fits." scroll={{ x: "max-content" }}
+        <Table rowKey={(row) => (full("Account number") ? row["Account number"] : JSON.stringify(row))} rows={data.rows} columns={columns} empty="No account fits." scroll={{ x: "max-content" }}
                pagination={{ current: asked.page, pageSize: PAGE, total: data.total, showSizeChanger: false, style: { marginRight: 20 },
                              showTotal: (total) => `${number(total)} rows`, onChange: (page) => setAsked({ ...asked, page }) }} />
       </Panel>

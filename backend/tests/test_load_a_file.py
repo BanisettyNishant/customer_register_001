@@ -6,8 +6,8 @@ import duckdb
 import pytest
 
 from accounts_help import (ASHA, COLUMNS, GOOD, HEADER, KIRAN, MEENA, MOBILES, RAVI, as_csv, as_excel, excel, load, months, nobody, numbers, officer,  # noqa: F401
-                           reasons, row, rows, send, versions, viewer, work, written)
-from app import accounts
+                           reasons, row, rows, send, sent_files, versions, viewer, work, written)
+from app import accounts, jobs, timers
 
 
 @pytest.mark.case("unit", 1)
@@ -243,3 +243,58 @@ def test_a_data_officer_loads_and_a_viewer_looks(officer, viewer):
 
     The Data officer's file is kept, and the Viewer sees its rows."""
     assert load(officer, "2024-11", [KIRAN])["status"] == "completed" and numbers(viewer, "2024-11") == ["3334567890"]
+
+
+@pytest.mark.case("unit", 22)
+def test_the_sent_file_is_removed(officer, monkeypatch):
+    """Load a good file, a file that is refused, and a file whose storing breaks off with an error.
+
+    After each of them no sent file is left in the storage. The stored version and the failing rows of the refused file are still there."""
+    load(officer, "2024-12", GOOD)
+    assert sent_files() == [] and len(numbers(officer, "2024-12")) == 3
+    refused = load(officer, "2024-12", [ASHA, ASHA])
+    assert sent_files() == [] and officer.post(f"/api/accounts/work/{refused['id']}/failing-rows").status_code == 200
+    monkeypatch.setattr(accounts, "write_versioned", lambda *given, **more: 1 / 0)
+    assert load(officer, "2024-12", GOOD)["status"] == "failed" and sent_files() == []
+
+
+@pytest.mark.case("edge", 22)
+def test_the_sent_file_of_a_cancelled_load_is_removed(officer, monkeypatch):
+    """Send a file and cancel its load while it still waits.
+
+    Nothing is stored. The app removes the sent file by itself at its next clean-up, which runs every 15 minutes."""
+    monkeypatch.setattr(jobs, "_run", lambda job_id, work: None)  # the work stays waiting
+    job = send(officer, "2023-12", as_csv(GOOD)).json()["job"]
+    monkeypatch.undo()
+    timers.start("old_uploads")
+    assert len(sent_files()) == 1  # it still waits, so its file is kept
+    assert officer.post(f"/api/jobs/{job}/cancel").status_code == 200
+    timers.start("old_uploads")
+    assert sent_files() == [] and versions(officer, "2023-12") == []
+
+
+@pytest.mark.case("unit", 23)
+def test_an_administrator_changes_the_allowed_values(client, officer):
+    """Load a file of this month with the account type "Recurring deposit", add this type on the Lists screen as an administrator, load the
+    file again for this month and for an earlier month, then switch the type off and load once more.
+
+    While the type is on the list the file of this month is accepted. Before, after, and for the earlier month it is refused."""
+    month = datetime.date.today().strftime("%Y-%m")
+    line = row(Account_type="Recurring deposit")
+    wrong = {"Account type is not on the list of allowed values": 1}
+    assert reasons(load(officer, month, [line])) == wrong
+    assert client.post("/api/lists/account_type", json={"code": "Recurring deposit", "label": "Recurring deposit"}).status_code == 200
+    assert load(officer, month, [line])["status"] == "completed"
+    assert reasons(load(officer, "2023-11", [line])) == wrong
+    assert client.put("/api/lists/account_type/Recurring deposit", json={"active": False}).status_code == 200
+    assert reasons(load(officer, month, [line])) == wrong
+    assert officer.post("/api/lists/account_type", json={"code": "Loan", "label": "Loan"}).status_code == 403
+
+
+@pytest.mark.case("unit", 24)
+def test_a_column_beyond_the_eight(officer):
+    """Load a file that has a ninth column "Remarks".
+
+    The file is accepted, the list of today's work names Remarks as left out, and the version does not have it."""
+    done = load(officer, "2023-10", [f"{ASHA},Call later"], header=f"{HEADER},Remarks")
+    assert done["result"]["left_out"] == ["Remarks"] and "Remarks" not in rows(officer, "2023-10")["rows"][0]

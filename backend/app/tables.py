@@ -1,6 +1,6 @@
 """The app's own database tables. Add them to ``app_tables``. Core's tables are separate and belong to core."""
 
-from sqlalchemy import JSON, Column, Date, DateTime, Integer, MetaData, String, Table, func
+from sqlalchemy import JSON, Column, Date, Integer, MetaData, String, Table
 
 app_tables = MetaData()
 
@@ -12,7 +12,6 @@ loads = Table(
     Column("data_date", Date, nullable=False),
     Column("file_name", String(300), nullable=False),
     Column("version", Integer),  # empty: the file was refused
-    Column("row_count", Integer),
     Column("warnings", Integer, nullable=False, default=0),
     Column("reasons", JSON(none_as_null=True)),  # [{"reason": words, "rows": how many or null}]
     Column("bad_path", String(500)),  # core's file with every failing row and its reasons
@@ -26,6 +25,12 @@ deletions = Table(
     Column("data_date", Date, nullable=False),
     Column("version", Integer, nullable=False),
     Column("reason", String(500), nullable=False),
-    Column("deleted_by", String(200), nullable=False),
-    Column("deleted_at", DateTime, nullable=False, server_default=func.now()),
+)
+
+# The files users sent, until each is removed from the storage: they hold every mobile in full. A load removes its own file when
+# it ends. For a load that never ran or was cut off, the timer in timers.py does it, and it needs to know the file.
+uploads = Table(
+    "uploads", app_tables,
+    Column("job_id", Integer, primary_key=True, autoincrement=False),
+    Column("path", String(500), nullable=False),
 )

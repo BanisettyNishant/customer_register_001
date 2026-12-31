@@ -126,7 +126,7 @@ export function Download({ make, text = "Download", ...props }) {
 }
 
 // A download that is made behind, for a file that may be large. `make` starts it and answers with the id of the work; `state` asks
-// how the work with that id stands: { status, message, download }. The file is saved when it is ready, also from another screen.
+// how the work with that id stands: { status, message, download, cut }, `cut` in words when the file holds fewer rows than there are. The file is saved when it is ready, also from another screen.
 export function DownloadBehind({ make, state, text = "Download", ...props }) {
   const [busy, setBusy] = React.useState(false);
   const run = async () => {
@@ -139,8 +139,10 @@ export function DownloadBehind({ make, state, text = "Download", ...props }) {
         await new Promise((next) => { setTimeout(next, 1000); });
         now = await state(job);
       } while (["queued", "running"].includes(now?.status));
-      if (now?.status === "completed") window.location.assign(`/api/downloads/${now.download}/file`);
-      else error(now?.message || "The file could not be made.");
+      if (now?.status === "completed") {
+        window.location.assign(`/api/downloads/${now.download}/file`);
+        if (now.cut) notice("The file does not hold everything", now.cut);
+      } else error(now?.message || "The file could not be made.");
     } catch (failed) {
       error(problem(failed));
     } finally {

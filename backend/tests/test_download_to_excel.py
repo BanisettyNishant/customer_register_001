@@ -2,6 +2,7 @@
 
 import pytest
 
+from app import accounts_api
 from accounts_help import ASHA, COLUMNS, GOOD, KIRAN, RAVI, download, load, nobody, officer, row, viewer, work  # noqa: F401
 
 VERSION, COMPARED = "/api/accounts/months/2017-01/versions/1/download", "/api/accounts/compare/2017-01/1/2017-02/1/download"
@@ -65,3 +66,15 @@ def test_a_comparison_without_differences_a_deleted_version_and_nobody(officer, 
     officer.post("/api/accounts/months/2017-04/versions/1/delete", json={"reason": "Wrong file"})
     assert viewer.post("/api/accounts/months/2017-04/versions/1/download").status_code == 400
     assert (viewer.get(f"/api/downloads/{mine}/file").status_code, nobody.post(VERSION).status_code) == (404, 401)
+
+
+@pytest.mark.case("edge", 19)
+@pytest.mark.parametrize("at_most, kinds", [(1, ["Added"]), (2, ["Added", "Removed"]), (3, ["Added", "Removed", "Changed"])])
+def test_a_comparison_larger_than_the_limit(viewer, tmp_path, monkeypatch, at_most, kinds):
+    """Download a comparison with 3 different accounts while the limit is set to 1, to 2 and to 3 accounts, in place of 3,00,000.
+
+    The file holds as many accounts as the limit allows, and the list of today's work says how many there are in all."""
+    monkeypatch.setattr(accounts_api, "IN_A_FILE", at_most)
+    done = work(viewer, viewer.post(COMPARED).json()["job"])
+    assert (done["result"]["rows"], done["result"]["of"]) == (at_most, 3)
+    assert [one["Change"] for one in download(viewer, COMPARED, tmp_path)] == kinds

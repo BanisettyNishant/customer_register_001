@@ -48,3 +48,11 @@ def test_show_without_the_right_or_for_an_unknown_account(client, officer, viewe
     assert (viewer.post(AT, json={"account": "0012345678"}).status_code, nobody.post(AT, json={"account": "0012345678"}).status_code) == (403, 401)
     assert officer.post(AT, json={"account": "9999999999"}).status_code == officer.post(AT, json={"account": ""}).status_code == 400
     assert len(looks(client)) == before
+
+
+@pytest.mark.case("unit", 25)
+def test_who_may_open_the_audit_list(officer, viewer, nobody):
+    """Open the Audit list as a Data officer, as a Viewer, and without being logged in.
+
+    The Data officer sees it. The other two are refused."""
+    assert [one.get("/api/audit").status_code for one in (officer, viewer, nobody)] == [200, 403, 401]

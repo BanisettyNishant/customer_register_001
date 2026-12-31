@@ -11,10 +11,11 @@ export const monthName = (month) => dayjs(`${month}-01`).format("MMMM YYYY");
 export const Back = ({ onClick }) => <Button type="text" icon={<ArrowLeftOutlined />} onClick={onClick} aria-label="Back" />;
 export const Warnings = ({ count }) => (count ? <Tag color="gold">{number(count)}</Tag> : <Quiet>0</Quiet>);
 // How a download that is made behind stands, for the DownloadBehind part.
-export const downloadState = (job) => axios.get("/api/accounts/work").then((answer) => {
-  const one = answer.data.work.find((work) => work.id === job);
-  return one && { ...one, download: one.result?.download };
+export const downloadState = (job) => axios.get("/api/jobs").then((answer) => {
+  const one = answer.data.jobs.find((work) => work.id === job);
+  return one && { ...one, download: one.result?.download, cut: one.result?.of > one.result?.rows && cutTo(one.result) };
 });
+const cutTo = (result) => `The first ${number(result.rows)} of ${number(result.of)} rows`;
 const clickable = (open) => (row) => ({ onClick: () => open(row), style: { cursor: "pointer" } });
 
 // The months, each with its latest version. Also on the home page. `again`: a number that changes when the list must be read again.
@@ -101,14 +102,21 @@ function TodaysWork({ again, onFinished, onOpen }) {
   useEffect(() => {
     let timer;
     let gone = false;
+    let told = false; // a failed look is told once, not at every try
     const look = () => axios.get("/api/accounts/work").then((answer) => {
       if (gone) return;
+      told = false;
       const going = answer.data.work.filter((one) => ["queued", "running"].includes(one.status)).length;
       if (going < open.current) onFinished();
       open.current = going;
       setWork(answer.data.work);
       if (going) timer = setTimeout(look, 2000);
-    }, () => { if (!gone && open.current) timer = setTimeout(look, 5000); });
+    }, (failed) => {
+      if (gone) return;
+      if (!told) error(problem(failed));
+      told = true;
+      timer = setTimeout(look, 5000);
+    });
     look();
     return () => { gone = true; clearTimeout(timer); };
   }, [again, onFinished]);
@@ -118,7 +126,7 @@ function TodaysWork({ again, onFinished, onOpen }) {
     { title: "State", width: 130, render: (_, one) => <Tag color={STATES[one.status][0]}>{one.reasons ? "Refused" : one.kind === "account_download" && one.status === "completed" ? "Ready" : STATES[one.status][1]}</Tag> },
     { title: "How far", render: (_, one) => (one.status === "running" ? <Progress done={one.done} total={one.total} text={one.step} />
         : one.reasons ? `${number(one.reasons.length)} ${one.reasons.length === 1 ? "reason" : "reasons"}`
-        : one.result?.download ? (one.result.of > one.result.rows ? `The first ${number(one.result.rows)} of ${number(one.result.of)} rows` : `${number(one.result.rows)} rows`)
+        : one.result?.download ? (one.result.of > one.result.rows ? cutTo(one.result) : `${number(one.result.rows)} rows`)
         : one.result ? <>{number(one.result.rows)} rows {one.result.late ? "added to" : "as"} version {one.result.version}
             {one.result.left_out.length > 0 && <Quiet style={{ display: "block" }}>Left out, not a column of an account: {one.result.left_out.join(", ")}</Quiet>}</>
         : one.message) },

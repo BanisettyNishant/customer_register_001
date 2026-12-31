@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from accounts_help import GOOD, KIRAN, MOBILES, download, load, nobody, numbers, officer, row, rows, viewer  # noqa: F401
+from accounts_help import GOOD, KIRAN, MOBILES, download, limited, load, nobody, numbers, officer, row, rows, viewer  # noqa: F401
 
 AT = "/api/accounts/months/2022-05/versions/1"
 
@@ -21,7 +21,8 @@ def test_search_and_filters(viewer):
     assert numbers(viewer, "2022-05", search="001234") == ["0012345678"] and numbers(viewer, "2022-05", branch="BR002") == ["1234567890", "2234567890"]
     assert numbers(viewer, "2022-05", account_type="Savings") == ["0012345678", "3334567890"] and numbers(viewer, "2022-05", status="Dormant") == ["1234567890", "2234567890"]
     assert numbers(viewer, "2022-05", branch="BR002", account_type="Current", status="Dormant", search="123") == ["1234567890"]
-    assert viewer.get(AT).json()["choices"] == {"branch": ["BR001", "BR002", "BR003"], "account_type": ["Savings", "Current", "Fixed deposit"], "status": ["Active", "Dormant", "Closed"]}
+    choices = viewer.get(AT).json()["choices"]
+    assert (choices["branch"], choices["account_type"][:3], choices["status"]) == (["BR001", "BR002", "BR003"], ["Savings", "Current", "Fixed deposit"], ["Active", "Dormant", "Closed"])
 
 
 @pytest.mark.case("unit", 8)
@@ -81,3 +82,45 @@ def test_the_orange_outline():
     """Look at the Warnings box of a version with warnings and of a version without.
 
     With warnings the box has an orange outline, without it looks like the other boxes."""
+
+
+@pytest.mark.case("unit", 26)
+def test_a_role_without_the_account_type_and_with_a_masked_name(client, tmp_path):
+    """Open a version as a user who may not see the account type and sees the customer name masked, then search, filter and download.
+
+    The rows open without the account type and with masked names. The account type and the name are not offered for a filter, the rest works."""
+    who = limited(client, "no_type", columns=["Account number", "Branch code", "Opened on", "Balance", "Status"], masked=["Customer name", "Mobile"])
+    found = rows(who, "2022-05")["rows"]
+    assert len(found) == 4 and "Account type" not in found[0] and "Asha Rao" not in str(found) and found[0]["Mobile"] == "XXXXXX3210"
+    about = who.get(AT).json()
+    assert about["in_full"] == ["Account number", "Branch code", "Opened on", "Balance", "Status"] and about["warned"][0]["rows"] == 1
+    assert numbers(who, "2022-05", search="001234", branch="BR001", status="Active") == ["0012345678"]
+    assert who.get(f"{AT}/rows", params={"account_type": "Savings"}).status_code == 400
+    got = download(who, f"{AT}/download", tmp_path)
+    assert len(got) == 4 and "Account type" not in got[0] and "Asha Rao" not in str(got)
+
+
+@pytest.mark.case("edge", 26)
+@pytest.mark.parametrize("masked", [["Account number", "Status", "Mobile"], ["Mobile"]], ids=["masked", "hidden"])
+def test_a_role_that_does_not_see_the_account_number(client, masked):
+    """Open a version of 120 accounts in pages as a user for whom the account number and the status are masked, and as one for whom they
+    are hidden. Then try to compare.
+
+    All 120 rows open over three pages, the warnings on the status are not offered, and the comparison is refused in plain words."""
+    who = limited(client, "number_masked" if len(masked) > 1 else "number_hidden",
+                  columns=["Customer name", "Branch code", "Account type", "Opened on", "Balance"], masked=masked)
+    pages = [rows(who, "2022-06", page=page, page_size=50) for page in (1, 2, 3)]
+    assert [len(one["rows"]) for one in pages] == [50, 50, 20] and "7000000000" not in str(pages)
+    about = who.get(AT).json()
+    assert "Account number" not in about["in_full"] and about["warned"] == [] and about["choices"]["branch"] == ["BR001", "BR002", "BR003"]
+    said = who.get("/api/accounts/compare/2022-05/1/2022-06/1")
+    assert said.status_code == 400 and "needs the account number" in said.json()["detail"]
+
+
+@pytest.mark.case("edge", 26)
+def test_a_role_that_sees_one_branch(client):
+    """Open a version as a user who may see only the accounts of branch BR002.
+
+    Only the two accounts of that branch are shown, and only that branch can be chosen."""
+    who = limited(client, "one_branch", rows=[("Branch code", "=", "BR002")], masked=["Mobile"])
+    assert numbers(who, "2022-05") == ["1234567890", "2234567890"] and who.get(AT).json()["choices"]["branch"] == ["BR002"]

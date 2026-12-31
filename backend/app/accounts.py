@@ -5,10 +5,12 @@ account is, what makes a file wrong, and in which order core's steps run.
 """
 
 import calendar
+import dataclasses
 import datetime
+import itertools
 import logging
 
-from sqlalchemy import insert, select
+from sqlalchemy import delete as remove_rows, insert, select
 from wekalp_core.audit import record
 from wekalp_core.check_file import check_file
 from wekalp_core.common import Column, CoreError
@@ -17,17 +19,18 @@ from wekalp_core.data_access import grant_data
 from wekalp_core.data_quality import list_rules, run_rules, save_rule
 from wekalp_core.definition_versions import definition_on, save_definition
 from wekalp_core.encryption import decrypt_columns, encrypt_columns
-from wekalp_core.jobs import job_progress
+from wekalp_core.files import delete_file
+from wekalp_core.jobs import ENDED, get_job, job_progress, sweep_jobs
 from wekalp_core.match_lists import match_lists
 from wekalp_core.read_file import read_file
-from wekalp_core.read_stored_data import Filter, read_batches
+from wekalp_core.read_stored_data import Filter, read_batches, read_stored_data
 from wekalp_core.shape import shape
-from wekalp_core.stored_files import list_versions, live_files, remove_version
+from wekalp_core.stored_files import file_history, list_versions, live_files, remove_version
 from wekalp_core.users import ADMIN_ROLE
 from wekalp_core.write_versioned import restore_version, write_versioned
 
 from . import settings
-from .tables import deletions, loads
+from .tables import deletions, loads, uploads
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +155,33 @@ def latest(db, day: datetime.date) -> int | None:
     return max((one.version for one in list_versions(db, *ITEM, day) if one.state != "removed"), default=None)
 
 
-def load_file(db, job_id: int, path: str, file_name: str, day: datetime.date, user_name: str, late: bool = False) -> dict:
+def remove_upload(path: str) -> bool:
+    """Removes a file a user sent from the storage. A failure stops nothing: the timer tries again."""
+    try:
+        delete_file(settings.core_settings(), path)
+        return True
+    except (CoreError, OSError):
+        log.exception("An uploaded file could not be removed")
+        return False
+
+
+def remove_old_uploads(db) -> None:
+    """The work of the timer: removes the file of every load that has ended, also of one that was cancelled or cut off."""
+    sweep_jobs(db, settings.core_settings())
+    for one in db.execute(select(uploads)).all():
+        if get_job(db, one.job_id).status in ENDED and remove_upload(one.path):
+            db.execute(remove_rows(uploads).where(uploads.c.job_id == one.job_id))
+
+
+def load_file(db, job_id: int, path: str, *what, **more) -> dict:
+    """Checks and stores a file, see ``check_and_store``. The file itself is removed in every case: it holds the mobiles in full."""
+    try:
+        return check_and_store(db, job_id, path, *what, **more)
+    finally:
+        remove_upload(path)
+
+
+def check_and_store(db, job_id: int, path: str, file_name: str, day: datetime.date, user_name: str, late: bool = False) -> dict:
     """Checks a file and stores it as a new version of the month or, when it is ``late``, adds its rows to the latest version.
     A file that breaks a check is refused as a whole, and the version it was for stays as it was."""
     core = settings.core_settings()
@@ -189,13 +218,13 @@ def load_file(db, job_id: int, path: str, file_name: str, day: datetime.date, us
             log.error("The check '%s' could not run: %s", one.name, one.detail)
     if broken:
         refuse(db, load, [{"reason": one.message if one.status == "failed" else f"The check '{one.name}' could not run", "rows": one.failed_rows}
-                          for one in broken], row_count=row_count, bad_path=run.bad_path, bad_rows=run.bad_rows)
+                          for one in broken], bad_path=run.bad_path, bad_rows=run.bad_rows)
 
     step(3)
     read = read_file(path, core, columns=COLUMNS)
     if read.errors:  # the rules above find these with their rows; this is the net below them, so no value is ever lost silently
         refuse(db, load, [{"reason": f"{one.column} has values that cannot be read, for example {one.examples[0]}", "rows": one.count}
-                          for one in read.errors], row_count=row_count)
+                          for one in read.errors])
     blank = {"Customer name", "Branch code"}  # of only spaces: the warnings count it as empty, so it is stored as empty
     stored = shape(read.table, COLUMNS).table
     stored = stored.select([f'nullif(trim("{one.name}"), \'\') as "{one.name}"' if one.name in blank else f'"{one.name}"' for one in COLUMNS])
@@ -205,7 +234,7 @@ def load_file(db, job_id: int, path: str, file_name: str, day: datetime.date, us
         db.rollback()  # another file came in between: this one was not checked against its rows
         raise AccountsError("The version was changed while the file was being checked. Nothing was added. Load the file again.")
     warnings = sum(one.failed_rows for one in run.results if one.severity == "warning")
-    db.execute(insert(loads).values(**load, version=written.version, row_count=written.row_count, warnings=warnings))
+    db.execute(insert(loads).values(**load, version=written.version, warnings=warnings))
     job_progress(db, job_id, len(STEPS), len(STEPS))
     return {"month": day.strftime("%Y-%m"), "version": written.version, "rows": written.row_count, "warnings": warnings, "late": late,
             "left_out": report.undeclared_columns}
@@ -215,15 +244,16 @@ def versions(db, day: datetime.date | None = None) -> list[dict]:
     """The versions of one month, or of all, newest first, each with its warnings."""
     kept = db.execute(select(loads.c.data_date, loads.c.version, loads.c.file_name, loads.c.warnings)
                       .where(loads.c.version.is_not(None)).order_by(loads.c.job_id)).all()
-    why = {(one.data_date, one.version): one for one in db.execute(select(deletions).order_by(deletions.c.id))}  # the last one counts
+    why = {(one.data_date, one.version): one.reason for one in db.execute(select(deletions).order_by(deletions.c.id))}  # the last one counts
+    by = {(one.data_date, one.version): one.created_by for one in file_history(db, *ITEM, day) if one.action == "removed"}
     found = []
     for one in reversed(list_versions(db, *ITEM, day)):
-        deleted = why.get((one.data_date, one.version)) if one.state == "removed" else None
-        files = [load for load in kept if (load.data_date, load.version) == (one.data_date, one.version)]
+        key, deleted = (one.data_date, one.version), one.state == "removed"
+        files = [load for load in kept if (load.data_date, load.version) == key]
         found.append({"month": one.data_date.strftime("%Y-%m"), "version": one.version, "rows": one.row_count, "files": one.files,
                       "file_names": [load.file_name for load in files], "warnings": sum(load.warnings for load in files),
-                      "by": one.created_by, "when": settings.utc(one.created_at), "deleted": one.state == "removed",
-                      "reason": deleted.reason if deleted else None, "deleted_by": deleted.deleted_by if deleted else None})
+                      "by": one.created_by, "when": settings.utc(one.created_at), "deleted": deleted,
+                      "reason": why.get(key) if deleted else None, "deleted_by": by.get(key) if deleted else None})
     return sorted(found, key=lambda one: (one["month"], one["version"]), reverse=True)
 
 
@@ -243,13 +273,25 @@ def delete(db, day: datetime.date, version: int, reason: str, user_name: str) ->
     if version not in [one.version for one in list_versions(db, *ITEM, day) if one.state != "removed"]:
         raise AccountsError("There is no such version, or it is deleted already.")
     remove_version(db, *ITEM, day, version, removed_by=user_name)
-    db.execute(insert(deletions).values(data_date=day, version=version, reason=reason, deleted_by=user_name))
+    db.execute(insert(deletions).values(data_date=day, version=version, reason=reason))
     record(db, user_name, "delete_reason", *ITEM, {"data_date": day.isoformat(), "version": version, "reason": reason})
 
 
 def restore(db, day: datetime.date, version: int, user_name: str) -> None:
     """Brings a deleted version back under its own number."""
     restore_version(settings.core_settings(), db, *ITEM, day, version, FOLDER, created_by=user_name)
+
+
+def seen_in_full(paths: list[str], access, names=None) -> list[str]:
+    """The columns this user sees in full. Core refuses to filter or sort on one that is hidden or masked, so it is asked."""
+    def works(name):
+        try:
+            read_stored_data(paths, settings.core_settings(), filters=[Filter(name, "is_empty", None)], page_size=1, with_total=False,
+                             through=readable, access=access)
+            return True
+        except CoreError:
+            return False
+    return [name for name in names or [one.name for one in COLUMNS] if name not in PERSONAL and works(name)]
 
 
 def rows_by_account(paths: list[str], wanted: set[str], access) -> dict[str, dict]:
@@ -259,14 +301,21 @@ def rows_by_account(paths: list[str], wanted: set[str], access) -> dict[str, dic
             for row in rows if row[KEY] in wanted} if wanted else {}
 
 
-def compare(before: list[str], after: list[str], access, limit: int) -> dict:
-    """What changed between two versions: how many accounts, and the first ``limit`` of each kind.
+def compare(before: list[str], after: list[str], access, limit: int, together: int | None = None) -> dict:
+    """What changed between two versions: how many accounts, and the first ``limit`` of each kind, or ``together`` of all kinds.
 
     Core compares the mobile as it is stored, encrypted, so a change is found also when the last four digits stay. What
     it hands back of the mobile is not readable, so the values shown are read again, masked as this user may see them."""
+    if not all(seen_in_full(paths, access, [KEY]) for paths in (before, after)):
+        raise AccountsError("A comparison needs the account number, and your access does not show it in full.")
     result = compare_versions(before, after, settings.core_settings(), keys=[KEY], example_limit=limit, access=access)
     added, removed = [row[KEY] for row in result.added], [row[KEY] for row in result.removed]
     changed = {one["key"][KEY]: list(one["changes"]) for one in result.changed}
+    if together:
+        added = added[:together]
+        removed = removed[:together - len(added)]
+        changed = dict(itertools.islice(changed.items(), together - len(added) - len(removed)))
+    result = dataclasses.replace(result, added=[], removed=[], changed=[])  # not needed any more, and large for a large comparison
     old = rows_by_account(before, {*removed, *changed}, access)
     new = rows_by_account(after, {*added, *changed}, access)
     return {"counts": {"added": result.added_count, "removed": result.removed_count, "changed": result.changed_count, "unchanged": result.unchanged_count},
@@ -282,8 +331,13 @@ def comparison_rows(found: dict) -> tuple[list[dict], list[str]]:
     def line(kind, old, new, changed=()):
         sides = {f"{name} {side}": row.get(name) for name in values for side, row in (("before", old), ("after", new))}
         return {"Change": kind, KEY: (new or old)[KEY], "What changed": ", ".join(changed), **sides}
-    rows = [line("Added", {}, one) for one in found["added"]] + [line("Removed", one, {}) for one in found["removed"]]
-    rows += [line("Changed", one["old"], one["new"], one["columns"]) for one in found["changed"]]
+    rows = []
+    for kind in ("added", "removed", "changed"):
+        kept = found.pop(kind)[::-1]
+        while kept:  # one at a time, so a large comparison is not in memory twice
+            one = kept.pop()
+            rows.append(line("Added", {}, one) if kind == "added" else line("Removed", one, {}) if kind == "removed"
+                        else line("Changed", one["old"], one["new"], one["columns"]))
     return rows, ["Change", KEY, "What changed", *(f"{name} {side}" for name in values for side in ("before", "after"))]
 
 

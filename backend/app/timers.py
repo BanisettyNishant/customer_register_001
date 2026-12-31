@@ -10,7 +10,7 @@ from wekalp_core import timers
 from wekalp_core.calendars import working_days
 from wekalp_core.jobs import list_jobs, start_job
 
-from . import notify, settings
+from . import accounts, notify, settings
 from .jobs import _run
 
 log = logging.getLogger(__name__)
@@ -20,7 +20,9 @@ log = logging.getLogger(__name__)
 # "close_old": {"title": "Close old complaints", "every_minutes": 15, "working_days_only": True, "work": close_old}
 # "month_run": {"title": "Work out the month", "daily_at": "06:00", "time_zone": "Asia/Kolkata", "month_working_day": 3, "work": month_run}
 # The work must do no harm when it runs twice. After the app was down, a missed timer runs once.
-TIMERS: dict[str, dict] = {}
+TIMERS: dict[str, dict] = {
+    "old_uploads": {"title": "Remove uploaded files that are no longer needed", "every_minutes": 15, "work": accounts.remove_old_uploads},
+}
 
 # The calendar (its name on the Holidays screen) that says what a working day is for ``working_days_only``. None: Monday to Friday.
 CALENDAR: str | None = None

@@ -1,12 +1,14 @@
 """What the test cases of the customer accounts share: files, people and the way to a result. Holds no test itself."""
 
 import datetime
+import pathlib
 
 import duckdb
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from wekalp_core import users
+from wekalp_core.data_access import grant_data, list_grants
 
 from app import settings
 from app.main import app
@@ -129,3 +131,19 @@ def viewer(client):
 @pytest.fixture
 def nobody(client):
     return TestClient(app)
+
+
+def limited(client, name: str, **grant) -> TestClient:
+    """A user whose own role sees the accounts only as ``grant`` says (core's grant_data: columns, masked, rows)."""
+    assert client.put("/api/roles", json={"name": name, "screens": ["accounts"]}).status_code == 200
+    with Session(settings.engine()) as db:
+        if name not in [one.role for one in list_grants(db, "accounts")]:
+            grant_data(db, "accounts", role=name, granted_by="administrator", **grant)
+            db.commit()
+    return person(f"user_of_{name}", name)
+
+
+def sent_files() -> list:
+    """The files users sent that are still in the storage."""
+    storage = settings.core_settings().storage
+    return [one for one in (pathlib.Path(storage.root) / storage.upload_folder).rglob("*") if one.is_file()]

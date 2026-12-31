@@ -71,7 +71,7 @@ export default function Compare({ path, onOpen }) {
             {tab === "changed"
               ? <Table key={tab} rowKey={(one) => one.new[KEY]} rows={found.changed} total={counts.changed} columns={changed} empty="No account changed." />
               : <Table key={tab} rowKey={KEY} rows={found[tab]} total={counts[tab]} columns={whole} empty={`No account was ${tab}.`} scroll={{ x: "max-content" }} />}
-            {counts[tab] > found[tab].length && <Quiet style={{ display: "block", padding: "0 20px 12px" }}>The download to Excel has them all.</Quiet>}
+            {counts[tab] > found[tab].length && <Quiet style={{ display: "block", padding: "0 20px 12px" }}>The download to Excel holds up to 3,00,000.</Quiet>}
           </Panel>
         </>
       )}
