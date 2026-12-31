@@ -4,10 +4,12 @@ import datetime
 
 import duckdb
 import pytest
+from sqlalchemy.orm import Session
+from wekalp_core.data_quality import list_rules, save_rule
 
 from accounts_help import (ASHA, COLUMNS, GOOD, HEADER, KIRAN, MEENA, MOBILES, RAVI, as_csv, as_excel, excel, load, months, nobody, numbers, officer,  # noqa: F401
                            reasons, row, rows, send, sent_files, versions, viewer, work, written)
-from app import accounts, jobs, timers
+from app import accounts, jobs, settings, timers
 
 
 @pytest.mark.case("unit", 1)
@@ -75,6 +77,7 @@ WRONG = [
     ({"Status": "Frozen"}, "Status is not on the list of allowed values"), ({"Status": ""}, "Status is empty"),
     ({"Opened_on": written(datetime.date.today() + datetime.timedelta(days=1))}, "Opened on is in the future"),
     ({"Opened_on": "31-02-2020"}, "Opened on is not a date written as dd-mm-yyyy"), ({"Opened_on": "2020/01/05"}, "Opened on is not a date written as dd-mm-yyyy"),
+    *(({"Opened_on": text}, "Opened on is not a date written as dd-mm-yyyy") for text in ("5-1-2020", "05-1-2020", "5-01-2020", "05-01-20", "2020-01-05")),
     ({"Balance": "-0.01"}, "Balance is negative"), ({"Balance": "abc"}, "Balance is not an amount with at most two decimals"),
     ({"Balance": "10.123"}, "Balance is not an amount with at most two decimals"),
     ({"Mobile": "987654321"}, "Mobile is empty or not 10 digits"), ({"Mobile": "98765432101"}, "Mobile is empty or not 10 digits"),
@@ -108,6 +111,35 @@ def test_an_excel_file_goes_through_the_same_checks(officer, tmp_path):
     bad = [ASHA, row(Opened_on="01-01-2099"), row(Account_number="4444444444", Balance="-5")]
     done = work(officer, send(officer, "2024-04", as_excel(tmp_path, bad, True), "accounts.xlsx").json()["job"])
     assert reasons(done) == {"Opened on is in the future": 1, "Balance is negative": 1}
+
+
+@pytest.mark.case("edge", 2)
+def test_a_short_date_in_an_excel_file(officer, tmp_path):
+    """Load an Excel file with the opening dates 5-1-2020 and 05-01-20 written as text, then one with the same day as a real date cell.
+
+    The first is refused with 2 rows for the date. The second is accepted with 5 January 2020."""
+    short = [ASHA, row(Opened_on="5-1-2020"), row(Account_number="4444444444", Opened_on="05-01-20")]
+    done = work(officer, send(officer, "2023-08", as_excel(tmp_path, short), "accounts.xlsx").json()["job"])
+    assert reasons(done) == {"Opened on is not a date written as dd-mm-yyyy": 2}
+    assert work(officer, send(officer, "2023-08", as_excel(tmp_path, [ASHA], True), "accounts.xlsx").json()["job"])["status"] == "completed"
+    assert rows(officer, "2023-08")["rows"][0]["Opened on"] == "2020-01-05"
+
+
+@pytest.mark.case("edge", 2)
+def test_an_app_that_was_set_up_before_gets_the_strict_date_check(officer):
+    """Put the earlier, looser date check back, as in an app that was set up before the change, and start the app again.
+
+    After the start a file with the date 5-1-2020 is refused, and no check stands there twice."""
+    with Session(settings.engine()) as db:
+        [old] = [one for one in list_rules(db, *accounts.ITEM, stage="csv") if one.name == "Opened on is a date"]
+        save_rule(db, *accounts.ITEM, old.name, "csv", expression="try_strptime(\"Opened on\", '%d-%m-%Y') is not null", message=old.message,
+                  rule_id=old.id, columns=accounts.AS_TEXT)
+        db.commit()
+        assert load(officer, "2023-07", [row(Opened_on="5-1-2020")])["status"] == "completed"
+        accounts.starting_data(db)
+        db.commit()
+        assert len(list_rules(db, *accounts.ITEM, stage="csv")) == len(accounts.RULES["csv"])
+    assert reasons(load(officer, "2023-07", [row(Opened_on="5-1-2020")])) == {"Opened on is not a date written as dd-mm-yyyy": 1}
 
 
 @pytest.mark.case("edge", 2)

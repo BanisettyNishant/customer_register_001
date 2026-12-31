@@ -59,9 +59,14 @@ MAY_BE_EMPTY = ["Customer name", "Branch code", "Opened on", "Balance"]  # an em
 WARNED = {"Dormant with a balance above 10,00,000": [Filter("Status", "=", "Dormant"), Filter("Balance", ">", DORMANT_LIMIT)]}
 WARNED |= {f"{name} is empty": [Filter(name, "is_empty", None)] for name in MAY_BE_EMPTY}
 
-WRITTEN_DATE = "cast(try_strptime(\"Opened on\", '%d-%m-%Y') as date)"
+def exact_date(pattern: str, form: str) -> str:
+    """The opening date when it is written in full as ``pattern``, else nothing: the engine alone also takes 5-1-2020 and 05-01-20."""
+    return f"case when regexp_full_match(\"Opened on\", '{pattern}') then cast(try_strptime(\"Opened on\", '{form}') as date) end"
+
+
+WRITTEN_DATE = exact_date("[0-9]{2}-[0-9]{2}-[0-9]{4}", "%d-%m-%Y")
 # A date cell of Excel arrives as 2026-01-05, or as its day number when the column starts with an empty or a text cell.
-CELL_DATE = (f"coalesce({WRITTEN_DATE}, cast(try_strptime(\"Opened on\", '%Y-%m-%d') as date), "
+CELL_DATE = (f"coalesce({WRITTEN_DATE}, {exact_date('[0-9]{4}-[0-9]{2}-[0-9]{2}', '%Y-%m-%d')}, "
              "date '1899-12-30' + try_cast(\"Opened on\" as integer))")
 MONEY = 'try_cast("Balance" as decimal(17,2))'
 
@@ -111,10 +116,12 @@ def starting_data(db) -> None:
     if definition_on(db, *ITEM, datetime.date.today()) is None:
         save_definition(db, *ITEM, {"columns": [{"name": one.name, "datatype": one.datatype} for one in COLUMNS]}, "2000-01-01", created_by="setup")
     for stage, checks in RULES.items():
-        there = {one.name for one in list_rules(db, *ITEM, stage=stage)}
-        for check in checks:
-            if check["name"] not in there:
-                save_rule(db, *ITEM, stage=stage, updated_by="setup", columns=[*AS_TEXT, Column(FOUND, "string")], **check)
+        there = {one.name: one for one in list_rules(db, *ITEM, stage=stage)}
+        for check in checks:  # no screen changes a check, so one whose condition is new in the code is brought up to date
+            old = there.get(check["name"])
+            if old is None or old.expression != check.get("expression"):
+                save_rule(db, *ITEM, stage=stage, updated_by="setup", columns=[*AS_TEXT, Column(FOUND, "string")],
+                          rule_id=old.id if old else None, is_active=old.is_active if old else True, **check)
     grant_data(db, TABLE, role=ADMIN_ROLE, masked=list(PERSONAL), granted_by="setup")
     grant_data(db, TABLE, role="data_officer", masked=list(PERSONAL), granted_by="setup")
     grant_data(db, TABLE, role="viewer", masked=list(PERSONAL), granted_by="setup")

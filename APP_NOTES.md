@@ -29,6 +29,8 @@ The user tested phase 1 and asked for phases 2 and 3 in one go (31 December 2026
 - The Data officer also has the Audit screen: "everything above" includes the list of who did what.
 - After a change of the tables run `python flywheel.py setup` before the app is started again. A start alone does not create a new table, and the tests do not notice, because they create theirs.
 - The bank's logo is larger than in the standard look and the name stands under it in the menu, because "Customer Register" was cut off beside it. The user chose to keep this (31 December 2026).
+- The opening date must be written in full as dd-mm-yyyy (the user's decision, 31 December 2026). In Excel a text cell written as 2020-01-05 is accepted too, because a date cell of Excel arrives in just that form and the two cannot be told apart.
+- The checks on a file stand in the app's data. A start brings one up to date when its condition changed in the code. When a screen to change checks is ever built, this must go.
 - An uploaded file is removed when its load ends. Its path stands in the details of the job on core's list, for which `background` in `backend/app/jobs.py` takes `details` (review 1, point 1). The timer `old_uploads` removes the file of a load that was cancelled or cut off.
 
 ## Build times
