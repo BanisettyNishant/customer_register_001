@@ -5,7 +5,7 @@ import pathlib
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import insert, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from wekalp_core.common import CoreError
 from wekalp_core.download import download, download_rows
@@ -20,11 +20,11 @@ from . import accounts, settings
 from .access import allowed, data_access
 from .jobs import background
 from .send import receive, tracked
-from .tables import loads, uploads
+from .tables import loads
 
 api = APIRouter(prefix="/api/accounts")
 may_look = Depends(allowed("accounts"))
-JOB = "account_load"
+JOB = accounts.JOB
 KINDS = {JOB: accounts.STEPS, "account_download": ["Making the file"]}  # the background work of this screen, and its steps
 SHOWN = 500  # accounts of each kind a comparison shows; the download has more
 IN_A_FILE = 300_000  # accounts a downloaded comparison holds: core takes its rows from memory. A cut is told on the list of work
@@ -80,12 +80,8 @@ def load(tasks: BackgroundTasks, file: UploadFile, month: str = Form(), late: bo
             raise HTTPException(400, f"{day:%B %Y} has no version to add rows to. Load the file as a new version.")
     path = receive(file, ("csv", "xlsx"))
     name = pathlib.PurePath(file.filename).name
-    work = background(tasks, user, JOB, f"{'Add' if late else 'Load'} {name} {'to' if late else 'for'} {day:%B %Y}",
-                      lambda db, job_id: accounts.load_file(db, job_id, path, name, day, user.user_name, late), *accounts.ITEM)
-    with Session(settings.engine()) as db:  # before the work begins, which is after this answer
-        db.execute(insert(uploads).values(job_id=work["job"], path=path))
-        db.commit()
-    return work
+    return background(tasks, user, JOB, f"{'Add' if late else 'Load'} {name} {'to' if late else 'for'} {day:%B %Y}",
+                      lambda db, job_id: accounts.load_file(db, job_id, path, name, day, user.user_name, late), *accounts.ITEM, details={"path": path})
 
 
 @api.get("/work")

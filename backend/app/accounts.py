@@ -10,7 +10,7 @@ import datetime
 import itertools
 import logging
 
-from sqlalchemy import delete as remove_rows, insert, select
+from sqlalchemy import insert, select
 from wekalp_core.audit import record
 from wekalp_core.check_file import check_file
 from wekalp_core.common import Column, CoreError
@@ -20,7 +20,7 @@ from wekalp_core.data_quality import list_rules, run_rules, save_rule
 from wekalp_core.definition_versions import definition_on, save_definition
 from wekalp_core.encryption import decrypt_columns, encrypt_columns
 from wekalp_core.files import delete_file
-from wekalp_core.jobs import ENDED, get_job, job_progress, sweep_jobs
+from wekalp_core.jobs import ENDED, job_progress, list_jobs, sweep_jobs
 from wekalp_core.match_lists import match_lists
 from wekalp_core.read_file import read_file
 from wekalp_core.read_stored_data import Filter, read_batches, read_stored_data
@@ -30,7 +30,7 @@ from wekalp_core.users import ADMIN_ROLE
 from wekalp_core.write_versioned import restore_version, write_versioned
 
 from . import settings
-from .tables import deletions, loads, uploads
+from .tables import deletions, loads
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +38,7 @@ TABLE = "accounts"            # the name in DATA of access.py
 ITEM = ("source", TABLE)      # how core knows the stored data, its rules and its definition
 FOLDER = "sources/accounts"
 KEY = "Account number"
+JOB = "account_load"  # the kind of a load on core's list of background work; its details hold the path of the sent file
 COLUMNS = [
     Column("Account number", "string", key=True),
     Column("Customer name", "string"),
@@ -155,22 +156,20 @@ def latest(db, day: datetime.date) -> int | None:
     return max((one.version for one in list_versions(db, *ITEM, day) if one.state != "removed"), default=None)
 
 
-def remove_upload(path: str) -> bool:
+def remove_upload(path: str) -> None:
     """Removes a file a user sent from the storage. A failure stops nothing: the timer tries again."""
     try:
         delete_file(settings.core_settings(), path)
-        return True
     except (CoreError, OSError):
         log.exception("An uploaded file could not be removed")
-        return False
 
 
 def remove_old_uploads(db) -> None:
     """The work of the timer: removes the file of every load that has ended, also of one that was cancelled or cut off."""
     sweep_jobs(db, settings.core_settings())
-    for one in db.execute(select(uploads)).all():
-        if get_job(db, one.job_id).status in ENDED and remove_upload(one.path):
-            db.execute(remove_rows(uploads).where(uploads.c.job_id == one.job_id))
+    for one in list_jobs(db, kind=JOB, statuses=tuple(ENDED), limit=1000):  # the newest; removing a file that is gone does nothing
+        if (one.details or {}).get("path"):
+            remove_upload(one.details["path"])
 
 
 def load_file(db, job_id: int, path: str, *what, **more) -> dict:

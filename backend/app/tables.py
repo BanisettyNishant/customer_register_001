@@ -26,11 +26,3 @@ deletions = Table(
     Column("version", Integer, nullable=False),
     Column("reason", String(500), nullable=False),
 )
-
-# The files users sent, until each is removed from the storage: they hold every mobile in full. A load removes its own file when
-# it ends. For a load that never ran or was cut off, the timer in timers.py does it, and it needs to know the file.
-uploads = Table(
-    "uploads", app_tables,
-    Column("job_id", Integer, primary_key=True, autoincrement=False),
-    Column("path", String(500), nullable=False),
-)
