@@ -18,6 +18,7 @@ COOKIE = "login"
 
 # name -> the title in the menu. Add one line for every new screen.
 SCREENS = {
+    "accounts": "Customer accounts",
     "users": "Users",
     "audit": "Audit",
 }
@@ -32,7 +33,10 @@ if CALENDARS:
 # change later. List name -> code and label, in the order to show: "channel": {"ATM": "Cash machine", "CARD": "Card"}.
 # As soon as one list is named here, the ready Lists screen shows under Admin: the admin adds a value, changes a label
 # and switches a value off or on. A list or value added here later is taken in at the next start; what the admin changed stays.
-LISTS: dict[str, dict[str, str]] = {}
+LISTS: dict[str, dict[str, str]] = {
+    "account_type": {"Savings": "Savings", "Current": "Current", "Fixed deposit": "Fixed deposit"},
+    "account_status": {"Active": "Active", "Dormant": "Dormant", "Closed": "Closed"},
+}
 if LISTS:
     SCREENS["lists"] = "Lists"
 
@@ -58,12 +62,17 @@ if EXPLORER:
 
 # Optional. What a user does inside a screen that not every role may do: name -> the words on the Users screen,
 # for example "delete_version": "Delete a version". An admin ticks the actions of each role on the Users screen.
-ACTIONS: dict[str, str] = {}
+ACTIONS: dict[str, str] = {
+    "load": "Load a file",
+}
 
 # Optional. The roles the app starts with, for example
 # "checker": {"description": "Approves claims", "screens": ["claims"], "actions": ["approve"]}.
 # They are created at setup. Afterwards an administrator changes them on the Users screen, and that is kept.
-ROLES: dict[str, dict] = {}
+ROLES: dict[str, dict] = {
+    "data_officer": {"description": "Loads the monthly account files and looks after the versions", "screens": ["accounts", "audit"], "actions": ["load"]},
+    "viewer": {"description": "Looks at the accounts, changes nothing", "screens": ["accounts"], "actions": []},
+}
 
 # Optional. The tables of data of which not every role may see every column or row:
 # "loans": {"title": "Loans", "columns": ["loan", "branch", "amount", "salary"]}.
@@ -73,13 +82,16 @@ ROLES: dict[str, dict] = {}
 # "definition": ("source", "loans"). Without one, data from before a masked column existed is closed to whoever has that mask.
 # So give the starting roles their access in ``starting_data`` of prepare.py (core's ``grant_data``).
 # Every read and download of such a table passes ``access=data_access(user, "loans")`` to core.
-DATA: dict[str, dict] = {}
+DATA: dict[str, dict] = {
+    "accounts": {"title": "Customer accounts", "definition": ("source", "accounts"),
+                 "columns": ["Account number", "Customer name", "Branch code", "Account type", "Opened on", "Balance", "Mobile", "Status"]},
+}
 
 ADMIN_KEEPS = ["users"]  # what can never be taken from the admin role
 
 # Optional. The display name of a thing the app stores, by the id the app gives core: "loan_accounts" -> "Loan Accounts".
 # The Audit screen then shows the display name in place of the technical one.
-TITLES: dict[str, str] = {}
+TITLES: dict[str, str] = {"accounts": "Customer accounts"}
 
 
 def set_up() -> None:

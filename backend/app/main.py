@@ -16,6 +16,7 @@ from wekalp_core.users import User
 
 from . import access, lists_api, notify, settings, timers
 from .access import logged_in
+from .accounts_api import api as accounts_api
 from .calendars_api import api as calendars_api
 from .dashboards_api import api as dashboards_api
 from .explorer_api import api as explorer_api
@@ -57,6 +58,7 @@ async def refused(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(answer, getattr(error, "status_code", 400), headers=getattr(error, "headers", None))
 
 
+app.include_router(accounts_api)  # the Customer accounts screen
 app.include_router(downloads_api)  # the list of downloads in the menu
 app.include_router(jobs_api)  # the list of background work in the menu
 app.include_router(notify_api)  # the bell in the menu, shown when notify.py names an event

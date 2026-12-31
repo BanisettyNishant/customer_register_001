@@ -18,6 +18,10 @@ export const DateRange = (props) => <antd.DatePicker.RangePicker format="DD MMM 
 export const DayField = ({ value, onChange, ...props }) => (
   <DatePicker value={value ? dayjs(value) : null} onChange={(picked) => onChange(picked ? picked.format("YYYY-MM-DD") : "")} {...props} />
 );
+// One month as a text, "2026-01", or "" for none.
+export const MonthPick = ({ value, onChange, ...props }) => (
+  <antd.DatePicker picker="month" format="MMMM YYYY" value={value ? dayjs(`${value}-01`) : null} onChange={(picked) => onChange(picked ? picked.format("YYYY-MM") : "")} {...props} />
+);
 // From a day to a day, as such texts; an end left empty is open. `onChange` gets the end that changed: { from } or { to }.
 export const FromTo = ({ from, to, onChange, first, last, ...props }) => (
   <antd.Space.Compact {...props}>
@@ -35,6 +39,10 @@ export const money = (value, currency = "INR") => figure(value, { style: "curren
 export const day = (value) => (value ? dayjs(value).format("DD MMM YYYY") : "–");
 export const Tag = (props) => <antd.Tag variant="filled" style={{ fontWeight: 500 }} {...props} />;
 export const Tooltip = (props) => <antd.Tooltip {...props} />;
+// How far a piece of work is: a bar, and the step it is at.
+export const Progress = ({ done, total, text }) => (
+  <div style={{ maxWidth: 280 }}><antd.Progress size="small" percent={Math.round((100 * done) / total)} status="active" />{text && <Quiet>{text}</Quiet>}</div>
+);
 export const Loading = () => <div style={{ padding: 64, textAlign: "center" }}><antd.Spin size="large" /></div>;
 export const Empty = ({ text = "Nothing here yet." }) => <antd.Empty image={antd.Empty.PRESENTED_IMAGE_SIMPLE} description={text} style={{ margin: "32px 0" }} />;
 export const Quiet = (props) => <antd.Typography.Text type="secondary" {...props} />; // a quiet line of text
